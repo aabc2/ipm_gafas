@@ -57,6 +57,20 @@ class Config:
     conf_min_gtsrb: float = 0.55           # por debajo, se consulta a CLIP
     clip_modelo: str = "openai/clip-vit-base-patch32"
 
+    # --- Funcionalidad 3: cualquier objeto y escena (generalización) ---
+    conf_general: float = 0.15             # YOLO-World con el objeto que pida el usuario
+    caption_modelo: str = "Salesforce/blip-image-captioning-base"   # describir la escena (en inglés)
+    traductor_es_en: str = "Helsinki-NLP/opus-mt-es-en"
+    traductor_en_es: str = "Helsinki-NLP/opus-mt-en-es"
+
+    # --- Funcionalidad 4: somnolencia (cabezadas) ---
+    somnolencia_ancho_px: int = 320        # se analiza una versión pequeña del frame
+    cabezada_umbral_grados: float = 15.0   # cuánto tiene que bajar la mirada respecto a lo normal
+    cabezada_t_min: float = 0.5            # s que tiene que mantenerse abajo
+    cabezada_t_bajada_max: float = 1.0     # s máximos para bajar (más lento = cuesta, no cabezada)
+    somnolencia_tau_base: float = 4.0      # s de la media móvil que define "mirada normal"
+    somnolencia_ventana: float = 60.0      # s: varias cabezadas en esta ventana = aviso fuerte
+
     # --- Vídeo ---
     video_fps_proceso: float = 5.0         # frames por segundo que se analizan
     video_max_lado: int = 960              # redimensionado para ahorrar cómputo

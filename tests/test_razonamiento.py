@@ -1,4 +1,6 @@
-from asistente.conocimiento.razonamiento import responder_senales, responder_vehiculos
+from asistente.conocimiento.razonamiento import (responder_descripcion, responder_general, responder_senales,
+                                                 responder_somnolencia, responder_vehiculos)
+from asistente.vision.general import Deteccion
 from asistente.conocimiento.senales import EXTRA, GTSRB
 from asistente.intencion import Intencion
 from asistente.vision.lineas import Linea
@@ -53,3 +55,30 @@ def test_vehiculos():
     assert "un coche" in r and "una moto" in r and "Atención" in r
     r = responder_vehiculos(Intencion.DISTANCIA, vs, 1280, 10.0)
     assert "8 metros" in r
+
+
+def test_peatones_en_el_conteo():
+    vs = [Vehiculo(0, "peatón", 0.9, (100, 300, 140, 420), distancia_m=6.0),
+          Vehiculo(0, "peatón", 0.8, (900, 300, 930, 400), distancia_m=9.0),
+          Vehiculo(2, "coche", 0.9, (600, 300, 700, 400), distancia_m=20.0)]
+    r = responder_vehiculos(Intencion.RESALTAR, vs, 1280, 10.0)
+    assert "2 peatones" in r and "un coche" in r
+    r = responder_vehiculos(Intencion.DISTANCIA, vs, 1280, 10.0)
+    assert "A menos de 10 metros hay 2 peatones" in r
+
+
+def test_general_buscar_y_contar():
+    d = Deteccion("papelera", 0.6, (1000, 300, 1100, 400))
+    assert responder_general(Intencion.BUSCAR, "papelera", [d], 1280) == "Sí, la he marcado: está a la derecha."
+    assert "No encuentro «paraguas»" in responder_general(Intencion.BUSCAR, "paraguas", [], 1280)
+    assert responder_general(Intencion.CONTAR, "personas", [], 1280) == "No veo ninguna."
+    assert responder_general(Intencion.CONTAR, "coches", [d, d, d], 1280).startswith("Cuento 3.")
+
+
+def test_descripcion():
+    assert responder_descripcion("Una calle con coches aparcados.") == "Veo una calle con coches aparcados."
+
+
+def test_somnolencia():
+    assert "No he detectado cabezadas" in responder_somnolencia([])
+    assert "2 cabezadas" in responder_somnolencia([12.0, 40.0])

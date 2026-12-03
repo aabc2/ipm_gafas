@@ -21,17 +21,22 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import asr, tts
+from . import asr, traduccion, tts
 from .config import CONFIG, DIR_SALIDAS, Config
-from .conocimiento.razonamiento import responder_senales, responder_vehiculos
+from .conocimiento.razonamiento import (responder_descripcion, responder_general, responder_senales,
+                                        responder_vehiculos)
 from .intencion import Intencion, ResultadoIntencion, detectar_intencion
 from .vision import dibujo
+from .vision.general import DetectorGeneral, dibujar_detecciones
 from .vision.lineas import detectar_lineas, dibujar_lineas
 from .vision.senales import DetectorSenales, dibujar_senales
 from .vision.vehiculos import DetectorVehiculos, resaltar
 
 AYUDA = ("No te he entendido. Puedes preguntarme qué significa una señal, si puedes "
-         "adelantar, aparcar o si tienes prioridad, o pedirme que resalte los coches.")
+         "adelantar, aparcar o si tienes prioridad, pedirme que resalte los coches, "
+         "que marque cualquier objeto o que te diga qué veo.")
+SOLO_VIDEO = ("Para saber si te estás durmiendo necesito un vídeo: con una sola imagen "
+              "no puedo ver cómo se mueve tu cabeza.")
 
 
 @dataclass
@@ -69,6 +74,21 @@ class Asistente:
     def vehiculos(self) -> DetectorVehiculos:
         return DetectorVehiculos(self.cfg)
 
+    @cached_property
+    def general(self) -> DetectorGeneral:
+        return DetectorGeneral(self.cfg)
+
+    def responder_general(self, img: np.ndarray, ri: ResultadoIntencion):
+        """Funcionalidad 3. Devuelve (respuesta, imagen anotada, detalles)."""
+        if ri.intencion == Intencion.DESCRIBIR:
+            desc_en = self.general.describir(img)
+            desc_es = traduccion.en_a_es(desc_en)
+            return responder_descripcion(desc_es), img.copy(), {"descripcion_en": desc_en}
+        objeto_en = traduccion.es_a_en(ri.objeto)
+        dets = self.general.buscar(img, ri.objeto, objeto_en)
+        respuesta = responder_general(ri.intencion, ri.objeto, dets, img.shape[1])
+        return respuesta, dibujar_detecciones(img, dets), {"objeto_en": objeto_en, "detecciones": dets}
+
     # ------------------------------------------------------------------ #
     def entender(self, audio: str | Path | None = None, texto: str | None = None,
                  tiempos: dict | None = None) -> tuple[str, ResultadoIntencion]:
@@ -105,6 +125,10 @@ class Asistente:
             respuesta = responder_vehiculos(ri.intencion, vehiculos, img.shape[1], self.cfg.distancia_cerca_m)
             anotada = resaltar(img, vehiculos, self.vehiculos)
             detalles = {"vehiculos": vehiculos}
+        elif ri.funcionalidad == 3:
+            respuesta, anotada, detalles = self.responder_general(img, ri)
+        elif ri.funcionalidad == 4:
+            respuesta, anotada = SOLO_VIDEO, img.copy()
         else:
             respuesta, anotada = AYUDA, img.copy()
         tiempos["vision+razonamiento"] = time.perf_counter() - t0

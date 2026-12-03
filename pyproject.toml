@@ -14,7 +14,8 @@ dependencies = [
     "lap",                  # lo necesita el tracking de ultralytics (no se autoinstala con uv)
     "clip @ git+https://github.com/ultralytics/CLIP.git",  # lo necesita YOLO-World
     "openai-whisper",       # voz -> texto
-    "transformers>=4.45",   # CLIP (señales extra), Depth Anything, MMS-TTS, zero-shot
+    "transformers>=4.45",   # CLIP (señales extra), Depth Anything, MMS-TTS, zero-shot, BLIP, MarianMT
+    "sentencepiece",        # lo necesita el tokenizador de MarianMT (traducción es <-> en)
     "accelerate",
     # Audio
     "gtts",

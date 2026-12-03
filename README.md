@@ -5,7 +5,9 @@ Unas gafas de realidad aumentada que **ven la carretera** (imagen o vídeo), **e
 | # | Funcionalidad | Preguntas de ejemplo |
 |---|---|---|
 | 1 | **Señales + razonamiento** (+ clasificador entrenado en GTSRB + líneas continuas/discontinuas) | «¿Qué significa esa señal?», «¿Puedo adelantar?», «¿Puedo aparcar aquí?», «¿Tengo prioridad?», «¿Puedo entrar por esta calle?», «¿A qué velocidad puedo ir?» |
-| 2 | **Resaltado de vehículos + distancia aproximada** (en vídeo, aviso de los que se acercan) | «Resalta los coches», «¿A qué distancia está el coche de delante?», «¿Hay algún coche cerca?» |
+| 2 | **Resaltado de vehículos y peatones + distancia aproximada** (en vídeo, aviso de los que se acercan) | «Resalta los coches», «¿A qué distancia está el coche de delante?», «¿Hay alguien cerca?» |
+| 3 | **Cualquier objeto y escena** (generalización: funciona también fuera de la carretera) | «¿Hay algún peatón?», «Márcame la papelera», «¿Cuántas personas hay?», «¿Qué ves?» |
+| 4 | **Detector de somnolencia** (vídeo): avisa si el conductor da una cabezada | «Avísame si me duermo». En los vídeos se vigila siempre, se pregunte lo que se pregunte |
 
 ## Pipeline
 
@@ -20,6 +22,11 @@ audio ─Whisper─> texto ─router (reglas / zero-shot)─> intención
   base de conocimiento + reglas → respuesta                      vídeo: ByteTrack → ¿se acerca?
           └─────────────────────────────────────────────┬──────────────────────────┘
                                    imagen/vídeo anotado + respuesta ─TTS─> voz
+
+  Funcionalidad 3                                                       Funcionalidad 4 (vídeo)
+  objeto es -> en (diccionario / MarianMT)                       correlación de fase entre frames
+  YOLO-World con ese objeto → marcar / contar                    → inclinación de la mirada (grados)
+  BLIP → descripción en inglés → MarianMT → español              bajada brusca y mantenida = cabezada → aviso
 ```
 
 ## Estructura
@@ -35,13 +42,16 @@ asistente-ar/
 │   ├── asr.py                # Whisper
 │   ├── intencion.py          # router de intenciones (reglas + zero-shot opcional)
 │   ├── tts.py                # gTTS (online) / MMS-TTS (offline)
+│   ├── traduccion.py         # es <-> en (diccionario + MarianMT) para YOLO-World y BLIP
 │   ├── pipeline.py           # clase Asistente: imagen + voz -> imagen anotada + voz
 │   ├── video.py              # procesado de vídeo (muestreo, tracking, mezcla de audio)
 │   ├── vision/
 │   │   ├── senales.py        # F1: YOLO-World + ResNet-GTSRB + CLIP
 │   │   ├── clasificador_gtsrb.py  # modelo y transforms compartidos (entreno = inferencia)
 │   │   ├── lineas.py         # F1: líneas continuas/discontinuas (OpenCV)
-│   │   ├── vehiculos.py      # F2: detección, distancia y resaltado
+│   │   ├── vehiculos.py      # F2: detección (vehículos y peatones), distancia y resaltado
+│   │   ├── general.py        # F3: buscar/contar cualquier objeto (YOLO-World) y describir (BLIP)
+│   │   ├── somnolencia.py    # F4: cabezadas a partir del movimiento de la cámara
 │   │   └── dibujo.py         # textos con tildes, cajas, banner tipo HUD
 │   └── conocimiento/
 │       ├── senales.py        # 43 clases GTSRB + extras de aparcamiento: qué permite/prohíbe cada una
@@ -55,7 +65,7 @@ asistente-ar/
 │   ├── imagenes/  videos/  audios/
 ├── models/                   # pesos entrenados (gtsrb_resnet18.pt) + métricas
 ├── outputs/                  # resultados generados
-└── tests/                    # pytest: líneas (carreteras sintéticas), intención, razonamiento
+└── tests/                    # pytest: líneas (carreteras sintéticas), intención, razonamiento, cabezadas (vídeo sintético)
 ```
 
 ## Puesta en marcha (WSL / Ubuntu)
@@ -65,7 +75,7 @@ sudo apt update && sudo apt install -y ffmpeg
 cd ~/asistente-ar
 uv sync
 uv run python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
-uv run pytest                     # 35 tests rápidos, sin GPU
+uv run pytest                     # tests rápidos, sin GPU ni modelos
 ```
 
 Si `torch.cuda.is_available()` da `False`: actualizad el driver de NVIDIA **en Windows** (los paquetes son CUDA 13.2). No instaléis drivers dentro de WSL.
@@ -101,9 +111,11 @@ rv = a.procesar_video("dashcam.mp4", texto="Resalta los coches")
 - **Líneas con visión clásica**: sin datos etiquetados, explicable y rápido. Se mide la fracción pintada y el número de trozos a lo largo de la recta ajustada. En vídeo se usa voto por mayoría entre frames.
 - **Distancia pinhole con la ALTURA** de la caja (`d = H·f/h`): no depende de si el coche se ve de frente o de lado. Se compara con Depth Anything V2 métrico. Limitaciones: FOV supuesto y vehículos cortados por el borde.
 - **Vídeo**: se analizan 5 fps (no 30) y a 960 px como máximo; ByteTrack mantiene los IDs y, si la distancia de un vehículo baja más de 1,5 m/s, se genera un aviso.
+- **Generalización (F3)**: el enunciado pide que funcione con cualquier objeto y escena. Reutilizamos **YOLO-World** (ya cargado para las señales) con el objeto que diga el usuario, así no hace falta otro detector. Como los modelos trabajan en inglés, el objeto se traduce: primero un diccionario (rápido y sin sorpresas) y, si no está, **MarianMT**. «¿Qué ves?» usa **BLIP** para describir y MarianMT para pasarlo al español.
+- **Somnolencia (F4)**: las gafas van en la cabeza, así que una cabezada hace que la cámara apunte de golpe hacia abajo y la escena **suba** en la imagen. Unas gafas reales usarían su giroscopio; aquí lo medimos con **correlación de fase** (`cv2.phaseCorrelate`) entre frames seguidos, que da el desplazamiento vertical global. Se acumula, se pasa a grados con la focal y se compara con la mirada normal (media móvil de 4 s). Solo es cabezada si la mirada baja **más de 15°**, **en menos de 1 s** y se queda abajo **0,5 s**: una cuesta o mirar abajo despacio no cuentan. Varias cabezadas en un minuto dan un aviso más fuerte. Se vigila en **todos** los vídeos y los avisos se dicen en el segundo exacto en que ocurren. Limitaciones: mirar el salpicadero de golpe también avisa (y no está mal) y con frames sin textura (de noche) la medida es menos fiable.
 - **Diseño centrado en la persona**: resaltado de alto contraste (fondo atenuado, colores semáforo) y respuestas que **informan pero no deciden** («compruébalo tú»).
 
 ## Ajustes rápidos (`src/asistente/config.py`)
 
-`whisper_modelo` (small/medium/turbo) · `tts_motor` (gtts/mms) · `metodo_distancia` (pinhole/depth) · `fov_horizontal_grados` · umbrales de distancia · `video_fps_proceso` · `conf_min_gtsrb`.
+`whisper_modelo` (small/medium/turbo) · `tts_motor` (gtts/mms) · `metodo_distancia` (pinhole/depth) · `fov_horizontal_grados` · umbrales de distancia · `video_fps_proceso` · `conf_min_gtsrb` · `conf_general` · `cabezada_umbral_grados`, `cabezada_t_min`, `cabezada_t_bajada_max`.
 Los parámetros de la zona de la calzada para las líneas están arriba del todo en `vision/lineas.py` (`ROI_*`): ajustadlos a vuestra cámara.
