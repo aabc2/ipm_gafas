@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Datos y modelos pesados
+data/gtsrb/
+models/*.pt
+models/*.json
+models/*.png
+*.pt
+!models/.gitkeep
+
+# Salidas generadas
+outputs/*
+!outputs/.gitkeep
+runs/
+*:Zone.Identifier

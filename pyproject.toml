@@ -1,0 +1,61 @@
+[project]
+name = "asistente-ar"
+version = "0.1.0"
+description = "Asistente multimodal de realidad aumentada para la conducción (práctica IPM)"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    # Deep learning (con CUDA, ver [tool.uv.sources])
+    "torch>=2.5",
+    "torchvision>=0.20",
+    "torchaudio>=2.5",
+    # Modelos
+    "ultralytics>=8.3",     # YOLO (segmentación), YOLO-World, tracking ByteTrack
+    "lap",                  # lo necesita el tracking de ultralytics (no se autoinstala con uv)
+    "clip @ git+https://github.com/ultralytics/CLIP.git",  # lo necesita YOLO-World
+    "openai-whisper",       # voz -> texto
+    "transformers>=4.45",   # CLIP (señales extra), Depth Anything, MMS-TTS, zero-shot
+    "accelerate",
+    # Audio
+    "gtts",
+    "soundfile",
+    # Imagen / vídeo / datos
+    "opencv-python",
+    "numpy",
+    "pillow",
+    "matplotlib",
+    "scikit-learn",         # matriz de confusión del entrenamiento
+    "pandas",               # evaluación del banco de pruebas
+    "tqdm",
+    # Interfaz y notebook
+    "gradio>=4.40",
+    "ipykernel",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/asistente"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+# PyTorch con CUDA 13.2 en Windows / Linux / WSL (necesita un driver de NVIDIA reciente)
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+torchaudio = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
