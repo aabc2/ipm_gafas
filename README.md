@@ -155,6 +155,28 @@ r = a.procesar("foto.jpg", texto="¿Puedo adelantar?")   # sin audio, para proba
 rv = a.procesar_video("dashcam.mp4", texto="Resalta los coches")
 ```
 
+## Evaluación (`scripts/evaluar.py`)
+
+Banco de 19 casos (`data/ejemplos/casos.csv`): 12 fotos y 2 fragmentos de vídeo de Wikimedia Commons con licencia libre (créditos en `data/ejemplos/CREDITOS.md`), 2 vídeos propios para la somnolencia, un caso límite y la misma pregunta en audio (gTTS) para cada caso.
+
+| Métrica | Resultado |
+|---|---|
+| Intención detectada (Whisper + router) | 19/19 (100 %) |
+| Respuesta correcta | 16/17 (94 %); c11 no tiene respuesta esperada |
+| WER de Whisper (`small`) | 0 % (audios sintéticos: con voz real y ruido será peor) |
+| Tiempo medio por caso | ~7 s en total; ~2 s de visión y razonamiento (RTX 4060) |
+
+**Lo que se arregló gracias al banco:**
+- **Horizonte bajo:** el cielo entraba en la zona de la calzada como «pintura», así que ahora se descartan las manchas grandes que no son alargadas.
+- **Varias líneas en un lado:** se mezclaban la línea central y la del borde. Ahora se usa RANSAC y se elige la recta del propio carril.
+- **Avisos que se pisaban:** dos banners en el mismo frame se superponían. Ahora sale uno solo: el del vehículo más cercano, más «(y N más)».
+- **Salpicadero:** en la dashcam de los vídeos, el salpicadero ocupaba la parte baja y el limpiaparabrisas parecía una línea. En vídeo se detecta con `DetectorCapo`, porque es la zona que no cambia entre frames, y se recorta.
+
+**Limitaciones que se ven en el banco:**
+- **c19, señal descolorida:** una R-308 con el rojo amarillento por el sol se clasifica como «paso obligatorio por la derecha» al 93 %. Un clasificador de clases cerradas puede equivocarse con mucha seguridad ante algo que no ha visto así.
+- **c11, lluvia:** con lluvia y limpiaparabrisas, la línea amarilla central apenas se distingue.
+- **Coste:** CLIP descarta bien lo que no es carretera, pero es una red más en cada frame de vídeo.
+
 ## Decisiones técnicas (para la memoria y la defensa)
 
 - **Router con reglas + zero-shot**: las reglas son deterministas y explicables; el zero-shot NLI (`CONFIG.usar_zero_shot`) cubre frases no previstas.

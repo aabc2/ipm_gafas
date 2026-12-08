@@ -53,3 +53,32 @@ def test_superficie_clara_no_son_lineas():
     img = carretera("discontinua", "continua")
     img[int(720 * 0.55):] = cv2.add(img[int(720 * 0.55):], np.full_like(img[int(720 * 0.55):], 150))
     assert detectar_lineas(img) == []
+
+
+def _bloques(rng, h, w, lado=40):
+    """Textura que cambia en cada frame, en bloques grandes (como una carretera moviéndose)."""
+    pequeno = rng.integers(0, 255, (h // lado, w // lado, 3), dtype=np.uint8)
+    return cv2.resize(pequeno, (w, h), interpolation=cv2.INTER_NEAREST)
+
+
+def test_detector_capo_encuentra_el_salpicadero():
+    from asistente.vision.lineas import DetectorCapo
+
+    rng = np.random.default_rng(1)
+    salpicadero = np.full((180, 1280, 3), 40, np.uint8)            # parte baja quieta (25 %)
+    capo = DetectorCapo()
+    y = None
+    for _ in range(8):
+        carretera_que_se_mueve = _bloques(rng, 540, 1280)
+        y = capo.actualizar(np.vstack([carretera_que_se_mueve, salpicadero]))
+    assert y is not None and 0.70 <= y <= 0.75
+
+
+def test_detector_capo_sin_salpicadero():
+    from asistente.vision.lineas import DetectorCapo
+
+    rng = np.random.default_rng(2)
+    capo = DetectorCapo()
+    for _ in range(8):
+        y = capo.actualizar(_bloques(rng, 720, 1280))
+    assert y is None

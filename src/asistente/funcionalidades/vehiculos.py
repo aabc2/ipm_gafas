@@ -42,14 +42,17 @@ class _SesionVehiculos(ProcesadorVideo):
         vehiculos = self.f.detector.detectar(frame, track=True, t=t)
         self.ultimos = vehiculos or self.ultimos
         salida = resaltar(frame, vehiculos, self.f.detector)
-        for v in vehiculos:
-            if v.se_acerca:
-                salida = dibujo.banner(salida, f"¡Cuidado! {v.nombre} acercándose {v.lado(self.ancho)}")
-                if v.id_track not in self.avisados:
-                    self.avisados.add(v.id_track)
-                    self.avisos.append(Aviso(t, f"{v.nombre} {v.lado(self.ancho)} a {v.distancia_m:.0f} m, "
-                                                f"acercándose a {v.velocidad_acercamiento:.1f} m/s",
-                                             "vehiculos", hablar=False))
+        cerca = sorted((v for v in vehiculos if v.se_acerca), key=lambda v: v.distancia_m)
+        if cerca:                                   # un solo banner: el más cercano (si no, se pisan)
+            v = cerca[0]
+            mas = f" (y {len(cerca) - 1} más)" if len(cerca) > 1 else ""
+            salida = dibujo.banner(salida, f"¡Cuidado! {v.nombre} acercándose {v.lado(self.ancho)}{mas}")
+        for v in cerca:
+            if v.id_track not in self.avisados:
+                self.avisados.add(v.id_track)
+                self.avisos.append(Aviso(t, f"{v.nombre} {v.lado(self.ancho)} a {v.distancia_m:.0f} m, "
+                                            f"acercándose a {v.velocidad_acercamiento:.1f} m/s",
+                                         "vehiculos", hablar=False))
         return salida
 
     def respuesta(self) -> str:

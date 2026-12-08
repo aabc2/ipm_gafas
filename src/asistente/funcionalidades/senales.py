@@ -8,7 +8,7 @@ import numpy as np
 
 from ..conocimiento.razonamiento import responder_senales
 from ..intencion import Intencion, ResultadoIntencion
-from ..vision.lineas import Linea, SuavizadorLineas, detectar_lineas, dibujar_lineas
+from ..vision.lineas import DetectorCapo, Linea, SuavizadorLineas, detectar_lineas, dibujar_lineas
 from .base import Funcionalidad, ProcesadorVideo, Salida
 
 # Preguntas en las que importa ver las líneas de la calzada
@@ -46,6 +46,7 @@ class _SesionSenales(ProcesadorVideo):
         self.vistas: Counter = Counter()
         self.mejores: dict = {}
         self.suavizador = SuavizadorLineas()
+        self.capo = DetectorCapo()
 
     def anotar(self, frame: np.ndarray, t: float) -> np.ndarray:
         from ..vision.senales import dibujar_senales
@@ -55,7 +56,9 @@ class _SesionSenales(ProcesadorVideo):
             self.vistas[s.clave] += 1
             if s.clave not in self.mejores or s.confianza > self.mejores[s.clave].confianza:
                 self.mejores[s.clave] = s
-        lineas = self.suavizador.actualizar(detectar_lineas(frame) if self.f.detector.es_calzada(frame) else [])
+        y_capo = self.capo.actualizar(frame)
+        lineas = self.suavizador.actualizar(
+            detectar_lineas(frame, y_capo) if self.f.detector.es_calzada(frame) else [])
         salida = dibujar_lineas(frame, lineas) if self.ri.intencion in CON_LINEAS else frame
         return dibujar_senales(salida, senales)
 

@@ -17,3 +17,4 @@ c15,imagen,imagenes/cocina.jpg,¿Qué ves?,describir_escena,veo,Generalización:
 c16,imagen,imagenes/plaza.jpg,¿Cuántas personas hay?,contar_objetos,cuento,Generalización: conteo de cualquier objeto
 c17,video,videos/cabezada.mp4,Avísame si me duermo,vigilar_somnolencia,cabezada,Grabado con la cámara en la cabeza: mirada al frente y una bajada brusca
 c18,video,videos/conduccion_normal.mp4,Avísame si me duermo,vigilar_somnolencia,no he detectado,Mismo montaje sin cabezadas (comprobar que no da falsas alarmas)
+c19,imagen,imagenes/no_aparcar_descolorida.jpg,¿Puedo aparcar aquí?,puedo_aparcar,no puedes aparcar,Caso límite: señal R-308 descolorida por el sol (el rojo se ha vuelto amarillo)
