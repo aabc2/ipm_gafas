@@ -34,6 +34,8 @@ def _cfg(args):
     cambios = {}
     if getattr(args, "salida", None):
         cambios["dir_salidas"] = Path(args.salida)
+    if getattr(args, "fps", None):
+        cambios["video_fps_proceso"] = args.fps
     return replace(CONFIG, **cambios) if cambios else CONFIG
 
 
@@ -145,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("video", help="pregunta sobre un vídeo")
     _peticion(p)
+    p.add_argument("--fps", type=float, help=f"frames por segundo analizados y del vídeo de salida "
+                                             f"(por defecto {CONFIG.video_fps_proceso}; más = más fluido y más lento)")
     p.set_defaults(f=cmd_video)
 
     p = sub.add_parser("cabezadas", help="analizar las cabezadas de un vídeo (gráfica + vídeo anotado)")

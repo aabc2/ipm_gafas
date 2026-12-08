@@ -22,7 +22,7 @@ class FuncionalidadGeneral(Funcionalidad):
     def describir(self, img: np.ndarray) -> tuple[str, str]:
         """(descripción en español, descripción original en inglés)."""
         en = self.detector.describir(img)
-        return traduccion.en_a_es(en), en
+        return traduccion.en_a_es(traduccion.limpiar_descripcion(en)), en
 
     def imagen(self, img: np.ndarray, ri: ResultadoIntencion) -> Salida:
         if ri.intencion == Intencion.DESCRIBIR:

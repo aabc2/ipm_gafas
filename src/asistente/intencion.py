@@ -166,6 +166,8 @@ def extraer_objeto(texto: str) -> str | None:
 # ------------------------------------------------------------------------ #
 @lru_cache(maxsize=1)
 def _clasificador():
+    from .herramientas import preparar_transformers
+    preparar_transformers()
     from transformers import pipeline
 
     return pipeline("zero-shot-classification", model=CONFIG.zero_shot_modelo,

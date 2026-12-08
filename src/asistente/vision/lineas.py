@@ -26,6 +26,9 @@ from . import dibujo
 ROI_Y_SUP = 0.60    # dónde empieza la calzada (aprox. por debajo del horizonte)
 ROI_Y_INF = 0.95    # se descarta el capó
 ROI_X_SUP = (0.38, 0.62)
+# Las líneas ocupan poco de la calzada (~3 %). Si más de esto parece pintura,
+# es una superficie clara (acera al sol, nieve...) y no se buscan líneas.
+MAX_PINTURA = 0.20
 
 
 @dataclass
@@ -66,6 +69,8 @@ def detectar_lineas(img: np.ndarray) -> list[Linea]:
     h, w = img.shape[:2]
     roi = _roi(h, w)
     pintura, blanco, amarillo = _mascaras(img, roi)
+    if np.count_nonzero(pintura) > MAX_PINTURA * np.count_nonzero(roi):
+        return []
     bordes = cv2.Canny(pintura, 50, 150)
     segs = cv2.HoughLinesP(bordes, 1, np.pi / 180, threshold=15,
                            minLineLength=max(10, h // 60), maxLineGap=max(5, h // 120))

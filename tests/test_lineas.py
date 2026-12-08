@@ -46,3 +46,10 @@ def test_color_amarillo():
 
 def test_sin_lineas():
     assert detectar_lineas(np.full((720, 1280, 3), 70, np.uint8)) == []
+
+
+def test_superficie_clara_no_son_lineas():
+    """Una acera al sol o nieve: casi todo parece pintura, pero no hay líneas que clasificar."""
+    img = carretera("discontinua", "continua")
+    img[int(720 * 0.55):] = cv2.add(img[int(720 * 0.55):], np.full_like(img[int(720 * 0.55):], 150))
+    assert detectar_lineas(img) == []

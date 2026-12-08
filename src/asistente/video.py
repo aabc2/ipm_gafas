@@ -129,9 +129,26 @@ def _audios_avisos(avisos: list[Aviso], base: Path) -> list[tuple[float, Path]]:
     return salida
 
 
+def montar_pista(clips: list[tuple[int, np.ndarray]], sr: int, pausa: float = 0.3) -> np.ndarray:
+    """Pone cada clip (muestra de inicio, audio) en la pista.
+
+    Como un asistente real, no habla encima de sí mismo: si aún está diciendo
+    algo, el siguiente clip espera a que termine (más una pausa breve).
+    """
+    pista = np.zeros(0, np.float32)
+    libre = 0                                   # primera muestra en la que la voz ya está callada
+    for inicio, d in sorted(clips, key=lambda c: c[0]):
+        inicio = max(inicio, libre)
+        if inicio + len(d) > len(pista):
+            pista = np.pad(pista, (0, inicio + len(d) - len(pista)))
+        pista[inicio:inicio + len(d)] = d
+        libre = inicio + len(d) + int(pausa * sr)
+    return pista
+
+
 def _mezclar(video: Path, audios: list[tuple[float, Path]], salida: Path, sr: int = 22050) -> Path:
-    """Monta una pista con cada audio en su segundo, la une al vídeo y recodifica
-    a H.264 (reproducible en el navegador y en Gradio)."""
+    """Monta una pista con cada audio en su segundo (o en cuanto acabe el anterior),
+    la une al vídeo y recodifica a H.264 (reproducible en el navegador y en Gradio)."""
     from .herramientas import ffmpeg as buscar_ffmpeg
 
     ffmpeg = buscar_ffmpeg()
@@ -148,10 +165,7 @@ def _mezclar(video: Path, audios: list[tuple[float, Path]], salida: Path, sr: in
                             "-ar", str(sr), str(wav)], check=True)
             datos, _ = sf.read(str(wav), dtype="float32")
             clips.append((int(t * sr), datos))
-        largo = max(inicio + len(d) for inicio, d in clips)
-        pista = np.zeros(largo, np.float32)
-        for inicio, d in clips:
-            pista[inicio:inicio + len(d)] += d
+        pista = montar_pista(clips, sr)
         ruta_pista = Path(tmp) / "pista.wav"
         sf.write(str(ruta_pista), np.clip(pista, -1.0, 1.0), sr)
         subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", str(video), "-i", str(ruta_pista),

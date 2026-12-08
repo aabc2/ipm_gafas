@@ -49,6 +49,8 @@ class DetectorGeneral:
 
     @cached_property
     def captioner(self):
+        from ..herramientas import preparar_transformers
+        preparar_transformers()
         from transformers import BlipForConditionalGeneration, BlipProcessor
 
         proc = BlipProcessor.from_pretrained(self.cfg.caption_modelo)
@@ -78,7 +80,9 @@ class DetectorGeneral:
         pil = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
         with torch.no_grad():
             entrada = proc(images=pil, return_tensors="pt").to(self.cfg.device)
-            salida = modelo.generate(**entrada, max_new_tokens=40)
+            # Búsqueda por haces: con la voraz (1 haz) BLIP a veces se inventa frases
+            # raras ("person and person are the only players in the world").
+            salida = modelo.generate(**entrada, max_new_tokens=40, num_beams=3, repetition_penalty=1.3)
         return proc.decode(salida[0], skip_special_tokens=True).strip()
 
 

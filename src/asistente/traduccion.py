@@ -66,12 +66,32 @@ def es_a_en(texto: str) -> str:
     return _marian(CONFIG.traductor_es_en, texto)
 
 
+# Coletillas típicas de BLIP que, traducidas literalmente, suenan raras
+# ("a laptop sitting on top of a desk" -> "un portátil sentado encima de un escritorio").
+_COLETILLAS = [(r"\b(?:is |are )?sitting on top of\b", "on"), (r"\bon top of\b", "on"),
+               (r"\b(?:is |are )?sitting (on|in|next to|near)\b", r"\1")]
+
+
+def limpiar_descripcion(en: str) -> str:
+    """Quita coletillas de BLIP antes de traducir (solo si el sujeto no es una persona)."""
+    import re
+
+    if re.match(r"^(?:a |an |the |two |three |some )?(?:man|woman|men|women|person|people|boy|girl|child|"
+                r"children|kid|group|player|cat|dog)", en.strip(), re.I):
+        return en
+    for patron, cambio in _COLETILLAS:
+        en = re.sub(patron, cambio, en, flags=re.I)
+    return re.sub(r"\s+", " ", en).strip()
+
+
 def en_a_es(texto: str) -> str:
     return _marian(CONFIG.traductor_en_es, texto)
 
 
 @lru_cache(maxsize=2)
 def _modelo(nombre: str):
+    from .herramientas import preparar_transformers
+    preparar_transformers()
     from transformers import MarianMTModel, MarianTokenizer
 
     return MarianTokenizer.from_pretrained(nombre), MarianMTModel.from_pretrained(nombre).eval()

@@ -56,6 +56,7 @@ class Config:
     gtsrb_pesos: Path = DIR_MODELOS / "gtsrb_resnet18.pt"
     gtsrb_img_size: int = 64
     conf_min_gtsrb: float = 0.55           # por debajo, se consulta a CLIP
+    conf_calzada: float = 0.5              # P(CLIP) mínima de "carretera vista desde el coche" para buscar líneas
     clip_modelo: str = "openai/clip-vit-base-patch32"
 
     # --- Funcionalidad 3: cualquier objeto y escena (generalización) ---

@@ -28,7 +28,7 @@ class FuncionalidadSenales(Funcionalidad):
         from ..vision.senales import dibujar_senales
 
         senales = self.detector.detectar(img)
-        lineas = detectar_lineas(img)
+        lineas = detectar_lineas(img) if self.detector.es_calzada(img) else []
         respuesta = responder_senales(ri.intencion, senales, lineas)
         anotada = dibujar_lineas(img, lineas) if ri.intencion in CON_LINEAS else img
         return Salida(respuesta, dibujar_senales(anotada, senales), {"senales": senales, "lineas": lineas})
@@ -55,7 +55,7 @@ class _SesionSenales(ProcesadorVideo):
             self.vistas[s.clave] += 1
             if s.clave not in self.mejores or s.confianza > self.mejores[s.clave].confianza:
                 self.mejores[s.clave] = s
-        lineas = self.suavizador.actualizar(detectar_lineas(frame))
+        lineas = self.suavizador.actualizar(detectar_lineas(frame) if self.f.detector.es_calzada(frame) else [])
         salida = dibujar_lineas(frame, lineas) if self.ri.intencion in CON_LINEAS else frame
         return dibujar_senales(salida, senales)
 

@@ -1,4 +1,5 @@
-"""Utilidades compartidas: leer vídeos, localizar ffmpeg y decodificar audio.
+"""Utilidades compartidas: leer vídeos, localizar ffmpeg, decodificar audio
+y preparar transformers.
 
 ffmpeg se busca primero en el PATH y, si no está, se usa el que trae el
 paquete `imageio-ffmpeg` (un ejecutable propio, sin instalar nada en el
@@ -6,14 +7,37 @@ sistema). Así funciona igual en Windows, WSL y Colab.
 """
 from __future__ import annotations
 
+import importlib.util
+import os
 import shutil
 import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterator
 
 import cv2
 import numpy as np
+
+@lru_cache(maxsize=1)
+def preparar_transformers() -> None:
+    """Llamar antes de importar `transformers`.
+
+    Desde la versión 5, transformers intenta "kernelizar" cada modelo al
+    cargarlo: descarga capas optimizadas del Hub con el paquete `kernels`.
+    No lo necesitamos (nuestros modelos son pequeños) y en algunos Windows
+    (Control inteligente de aplicaciones) la DLL sin firmar de `kernels` está
+    bloqueada, así que cualquier modelo fallaría. Se desactiva con su variable
+    de entorno y, si además la DLL no carga, se marca `kernels` como ausente.
+    """
+    os.environ.setdefault("USE_HUB_KERNELS", "NO")
+    if "kernels" in sys.modules or importlib.util.find_spec("kernels") is None:
+        return
+    try:
+        import kernels  # noqa: F401
+    except (ImportError, OSError):
+        sys.modules["kernels"] = None           # find_spec("kernels") pasa a devolver None
+
 
 _ROTACIONES = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
 

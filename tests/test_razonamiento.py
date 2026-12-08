@@ -75,6 +75,15 @@ def test_general_buscar_y_contar():
     assert responder_general(Intencion.CONTAR, "coches", [d, d, d], 1280).startswith("Cuento 3.")
 
 
+def test_general_concordancia_de_genero():
+    d = Deteccion("x", 0.6, (100, 300, 200, 400))
+    assert "El más claro" in responder_general(Intencion.BUSCAR, "peatón", [d, d], 1280)
+    assert "La más clara" in responder_general(Intencion.BUSCAR, "papelera", [d, d], 1280)
+    assert "La más clara" in responder_general(Intencion.BUSCAR, "señal", [d, d], 1280)
+    assert "El más claro" in responder_general(Intencion.BUSCAR, "animal", [d, d], 1280)
+    assert responder_general(Intencion.CONTAR, "motos", [], 1280) == "No veo ninguna."
+
+
 def test_descripcion():
     assert responder_descripcion("Una calle con coches aparcados.") == "Veo una calle con coches aparcados."
 
@@ -82,3 +91,11 @@ def test_descripcion():
 def test_somnolencia():
     assert "No he detectado cabezadas" in responder_somnolencia([])
     assert "2 cabezadas" in responder_somnolencia([12.0, 40.0])
+
+
+def test_limpiar_coletillas_de_blip():
+    from asistente.traduccion import limpiar_descripcion
+
+    assert limpiar_descripcion("a laptop computer sitting on top of a desk") == "a laptop computer on a desk"
+    assert limpiar_descripcion("a man sitting on a bench") == "a man sitting on a bench"
+    assert limpiar_descripcion("a city street with cars") == "a city street with cars"

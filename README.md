@@ -94,6 +94,8 @@ pytest                              # tests rápidos, sin GPU ni modelos
 ffmpeg no hace falta instalarlo aparte: si no está en el PATH se usa el que trae `imageio-ffmpeg`.
 Si el índice `cu132` no tiene tu versión, probad `cu130` o `cu128`.
 
+**Windows con Control inteligente de aplicaciones**: puede bloquear DLL sin firmar (`WinError 4551`, «Una directiva de Control de aplicaciones bloqueó este archivo»). Si pasa al importar PyTorch, suele bastar con volver a ejecutar. La DLL del paquete `kernels` (que trae transformers 5) está bloqueada siempre, así que el asistente desactiva `kernels` antes de cargar cualquier modelo (`herramientas.preparar_transformers`); no lo necesitamos.
+
 ### WSL / Ubuntu con uv
 
 ```bash
@@ -112,6 +114,7 @@ python -m asistente intencion "¿Puedo adelantar?" "Márcame la papelera"   # so
 python -m asistente imagen foto.jpg --texto "¿Hay algún peatón?" --abrir
 python -m asistente imagen foto.jpg --audio pregunta.m4a --abrir
 python -m asistente video viaje.mp4 --texto "Resalta los coches" --abrir
+python -m asistente video viaje.mp4 --audio pregunta.mp3 --fps 10 --abrir  # más fluido (y más lento)
 python -m asistente cabezadas cabezada.mp4 --abrir                       # gráfica + vídeo con el indicador
 ```
 
@@ -157,14 +160,14 @@ rv = a.procesar_video("dashcam.mp4", texto="Resalta los coches")
 - **YOLO-World** en lugar de YOLO normal para las señales: COCO solo tiene `stop sign`, mientras que un detector de vocabulario abierto encuentra cualquier señal a partir del texto.
 - **ResNet18 + fine-tuning en GTSRB**: *transfer learning* desde ImageNet. Data augmentation **sin volteo horizontal** (voltear cambia el significado: curva izquierda ↔ derecha). El test oficial es la métrica fiable; la validación aleatoria es optimista porque GTSRB tiene secuencias de la misma señal.
 - **CLIP zero-shot** para las señales que GTSRB no tiene (aparcamiento, R-307/R-308) y como plan B cuando la ResNet duda.
-- **Líneas con visión clásica**: sin datos etiquetados, explicable y rápido. Se mide la fracción pintada y el número de trozos a lo largo de la recta ajustada. En vídeo se usa voto por mayoría entre frames.
+- **Líneas con visión clásica**: sin datos etiquetados, explicable y rápido. Se mide la fracción pintada y el número de trozos a lo largo de la recta ajustada. En vídeo se usa voto por mayoría entre frames. Antes se comprueba con **CLIP zero-shot** que la imagen sea una carretera vista desde el coche (`conf_calzada`): en las pruebas, una acera al sol y los cuellos de dos camisas salían como «línea discontinua». Con la comprobación, las carreteras dan 0,94-0,98 y el resto 0,00. Además, si más del 20 % de la calzada parece pintura, no se buscan líneas.
 - **Distancia pinhole con la ALTURA** de la caja (`d = H·f/h`): no depende de si el coche se ve de frente o de lado. Se compara con Depth Anything V2 métrico. Limitaciones: FOV supuesto y vehículos cortados por el borde.
-- **Vídeo**: se analizan 5 fps (no 30) y a 960 px como máximo; ByteTrack mantiene los IDs y, si la distancia de un vehículo baja más de 1,5 m/s, se genera un aviso.
-- **Generalización (F3)**: el enunciado pide que funcione con cualquier objeto y escena. Reutilizamos **YOLO-World** (ya cargado para las señales) con el objeto que diga el usuario, así no hace falta otro detector. Como los modelos trabajan en inglés, el objeto se traduce: primero un diccionario (rápido y sin sorpresas) y, si no está, **MarianMT**. «¿Qué ves?» usa **BLIP** para describir y MarianMT para pasarlo al español.
+- **Vídeo**: se analizan 5 fps (no 30) y a 960 px como máximo; ByteTrack mantiene los IDs y, si la distancia de un vehículo baja más de 1,5 m/s, se genera un aviso. En la pista de audio las frases van **en cola**: si salta un aviso mientras el asistente aún habla, espera a que termine en vez de pisarlo.
+- **Generalización (F3)**: el enunciado pide que funcione con cualquier objeto y escena. Reutilizamos **YOLO-World** (ya cargado para las señales) con el objeto que diga el usuario, así no hace falta otro detector. Como los modelos trabajan en inglés, el objeto se traduce: primero un diccionario (rápido y sin sorpresas) y, si no está, **MarianMT**. «¿Qué ves?» usa **BLIP** (búsqueda por haces, porque la voraz a veces se inventa frases) para describir y MarianMT para pasarlo al español, quitando antes coletillas como *sitting on top of*, que traducidas suenan a «un portátil sentado encima de la mesa».
 - **Somnolencia (F4)**: las gafas van en la cabeza, así que una cabezada hace que la cámara apunte de golpe hacia abajo y la escena **suba** en la imagen. Unas gafas reales usarían su giroscopio; aquí lo medimos con **correlación de fase** (`cv2.phaseCorrelate`) entre frames seguidos, que da el desplazamiento vertical global. Se acumula, se pasa a grados con la focal y se compara con la mirada normal (media móvil de 4 s). Solo es cabezada si la mirada baja **más de 15°**, **en menos de 1 s** y se queda abajo al menos **0,2 s**: una cuesta o mirar abajo despacio no cuentan. Los umbrales se calibraron con un vídeo real (`data/ejemplos/videos/cabezada.mp4`, móvil en la frente): las cabezadas reales caen y rebotan en unos 0,3 s y bajan entre 24° y 33°, mientras que mirando alrededor con normalidad la mirada no pasa de 3,5°. Los vídeos de móvil se leen respetando la rotación de sus metadatos (`herramientas.LectorVideo`): sin eso, un vídeo grabado con el móvil del revés invierte el sentido del movimiento y las cabezadas no se detectan. Varias cabezadas en un minuto dan un aviso más fuerte. Se vigila en **todos** los vídeos y los avisos se dicen en el segundo exacto en que ocurren. Limitaciones: mirar el salpicadero de golpe también avisa (y no está mal) y con frames sin textura (de noche) la medida es menos fiable.
 - **Diseño centrado en la persona**: resaltado de alto contraste (fondo atenuado, colores semáforo) y respuestas que **informan pero no deciden** («compruébalo tú»).
 
 ## Ajustes rápidos (`src/asistente/config.py`)
 
-`whisper_modelo` (small/medium/turbo) · `tts_motor` (gtts/mms) · `metodo_distancia` (pinhole/depth) · `fov_horizontal_grados` · umbrales de distancia · `video_fps_proceso` · `conf_min_gtsrb` · `conf_general` · `cabezada_umbral_grados`, `cabezada_t_min`, `cabezada_t_bajada_max`.
+`whisper_modelo` (small/medium/turbo) · `tts_motor` (gtts/mms) · `metodo_distancia` (pinhole/depth) · `fov_horizontal_grados` · umbrales de distancia · `video_fps_proceso` · `conf_min_gtsrb` · `conf_calzada` · `conf_general` · `cabezada_umbral_grados`, `cabezada_t_min`, `cabezada_t_bajada_max`.
 Los parámetros de la zona de la calzada para las líneas están arriba del todo en `vision/lineas.py` (`ROI_*`): ajustadlos a vuestra cámara.

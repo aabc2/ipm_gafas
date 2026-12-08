@@ -162,7 +162,9 @@ def responder_vehiculos(intencion: Intencion, vehiculos, ancho_img: int, cerca_m
 def _es_femenino(objeto: str) -> bool:
     """Aproximación por la terminación de la primera palabra ('persona', 'papelera', 'señal')."""
     p = objeto.split()[0].lower() if objeto else ""
-    return p.endswith(("a", "as", "ión", "iones", "dad", "dades", "al", "ales")) and p not in {"día", "mapa"}
+    if p in {"señal", "señales", "mano", "manos", "moto", "motos", "foto", "fotos"}:
+        return True
+    return p.endswith(("a", "as", "ión", "iones", "dad", "dades")) and p not in {"día", "días", "mapa", "mapas"}
 
 
 def responder_general(intencion: Intencion, objeto: str, dets, ancho_img: int) -> str:
@@ -181,7 +183,7 @@ def responder_general(intencion: Intencion, objeto: str, dets, ancho_img: int) -
     duda = " Aunque no estoy del todo seguro." if mejor.confianza < 0.3 else ""
     if len(dets) == 1:
         return f"Sí, {'la' if fem else 'lo'} he marcado: está {mejor.lado(ancho_img)}.{duda}"
-    return (f"Sí, he marcado {len(dets)}. {'La' if fem else 'El'} más clara está "
+    return (f"Sí, he marcado {len(dets)}. {'La' if fem else 'El'} más {'clara' if fem else 'claro'} está "
             f"{mejor.lado(ancho_img)}.{duda}")
 
 

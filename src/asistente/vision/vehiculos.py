@@ -69,6 +69,8 @@ class DetectorVehiculos:
 
     @cached_property
     def depth(self):
+        from ..herramientas import preparar_transformers
+        preparar_transformers()
         from transformers import pipeline
 
         return pipeline("depth-estimation", model=self.cfg.depth_modelo,

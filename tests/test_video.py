@@ -6,6 +6,7 @@ funciona en los dos casos. Sin voz, para no depender de internet ni de ffmpeg.
 """
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from asistente.analisis_cabezadas import analizar
@@ -43,3 +44,22 @@ def test_analisis_de_cabezadas(tmp_path, video_cabezada):
     assert len(r.cabezadas) == 1
     assert r.max_desviacion > CFG.cabezada_umbral_grados
     assert r.ruta_grafica.exists() and r.ruta_video.exists()
+
+
+def test_voces_en_cola_sin_solaparse():
+    from asistente.video import montar_pista
+
+    sr = 100
+    a, b = np.full(300, 0.5, np.float32), np.full(100, -0.5, np.float32)   # 3 s y 1 s
+    pista = montar_pista([(200, b), (0, a)], sr, pausa=0.5)                 # b pedido en el segundo 2
+    assert np.all(pista[:300] == 0.5)                                       # a suena entera
+    assert np.all(pista[300:350] == 0)                                      # pausa
+    assert np.all(pista[350:450] == -0.5)                                   # b espera a que acabe a
+    assert len(pista) == 450
+
+
+def test_voces_separadas_suenan_en_su_segundo():
+    from asistente.video import montar_pista
+
+    pista = montar_pista([(0, np.ones(50, np.float32)), (500, np.ones(50, np.float32))], 100)
+    assert pista[500] == 1 and pista[100:500].sum() == 0

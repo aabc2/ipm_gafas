@@ -23,6 +23,17 @@ from . import clasificador_gtsrb as cg
 from . import dibujo
 
 
+# Para decidir si la imagen es una carretera vista desde el coche antes de buscar
+# líneas: sin esta comprobación, cualquier cosa clara y alargada (una acera al
+# sol, el cuello de una camisa) puede parecer una línea discontinua.
+PROMPTS_CALZADA = ("a photo of a road with lane markings, taken from inside a car",
+                   "a dashcam photo of a highway",
+                   "a photo of a street seen from the driver's seat")
+PROMPTS_NO_CALZADA = ("a photo of a sidewalk", "a photo of people", "a photo of a room indoors",
+                      "a photo of a desk with a laptop", "a photo of a bus", "a photo of a city square",
+                      "a drawing")
+
+
 @dataclass
 class SenalDetectada:
     clave: str            # "gtsrb:14" o "extra:no_parar"
@@ -55,6 +66,8 @@ class DetectorSenales:
 
     @cached_property
     def clip(self):
+        from ..herramientas import preparar_transformers
+        preparar_transformers()
         from transformers import CLIPModel, CLIPProcessor
 
         modelo = CLIPModel.from_pretrained(self.cfg.clip_modelo).to(self.cfg.device).eval()
@@ -71,9 +84,19 @@ class DetectorSenales:
                 "modelo": modelo, "proc": proc,
                 "extra": emb(prompts_extra + PROMPTS_OTRAS),
                 "gtsrb": emb(prompts_gtsrb),
+                "calzada": emb(list(PROMPTS_CALZADA + PROMPTS_NO_CALZADA)),
             }
 
     # ------------------------------------------------------------------ #
+    def prob_calzada(self, img: np.ndarray) -> float:
+        """Probabilidad (CLIP zero-shot) de que la imagen sea una carretera vista desde el coche."""
+        emb = self._clip_imagen(Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
+        p = (100 * emb @ self.clip["calzada"].T).softmax(-1)[0]
+        return float(p[:len(PROMPTS_CALZADA)].sum())
+
+    def es_calzada(self, img: np.ndarray) -> bool:
+        return self.prob_calzada(img) >= self.cfg.conf_calzada
+
     def detectar(self, img: np.ndarray) -> list[SenalDetectada]:
         r = self.detector.predict(img, conf=self.cfg.conf_senales, device=self.cfg.device,
                                   agnostic_nms=True, verbose=False)[0]
