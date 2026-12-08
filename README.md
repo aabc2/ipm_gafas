@@ -134,9 +134,10 @@ Las clases se importan solo al usarlas, así que una funcionalidad nueva no rale
 
 (Con conda, los comandos son los mismos sin `uv run`.)
 
-1. **Entrenar el clasificador** (unos minutos con GPU): `uv run scripts/entrenar_gtsrb.py`
+1. **Entrenar el clasificador** (unos 10 minutos con una RTX 4060): `uv run scripts/entrenar_gtsrb.py`
    → `models/gtsrb_resnet18.pt` + `gtsrb_metricas.json`, `gtsrb_curvas.png`, `gtsrb_confusion.png`.
-   Mientras no exista, las señales se clasifican solo con CLIP (sirve de *baseline* para comparar).
+   Mientras no exista, las señales se clasifican solo con CLIP.
+   Después, `uv run scripts/comparar_clip_gtsrb.py` → `gtsrb_comparacion.json/.png` (CLIP zero-shot frente a la ResNet).
 2. **Reunir ejemplos** en `data/ejemplos/imagenes` y `videos` con los nombres de `casos.csv` (o cambiad el CSV). Fotos propias, Mapillary, vídeos de dashcam, BDD100K… Incluid noche, lluvia, ciudad y carretera (generalización).
 3. **Audios**: `uv run scripts/generar_audios.py` y grabad también algunos con vuestra voz.
 4. **Demo**: `uv run app.py` → http://localhost:7860 (en WSL se abre desde el navegador de Windows, que se encarga del micrófono).
@@ -158,8 +159,13 @@ rv = a.procesar_video("dashcam.mp4", texto="Resalta los coches")
 
 - **Router con reglas + zero-shot**: las reglas son deterministas y explicables; el zero-shot NLI (`CONFIG.usar_zero_shot`) cubre frases no previstas.
 - **YOLO-World** en lugar de YOLO normal para las señales: COCO solo tiene `stop sign`, mientras que un detector de vocabulario abierto encuentra cualquier señal a partir del texto.
-- **ResNet18 + fine-tuning en GTSRB**: *transfer learning* desde ImageNet. Data augmentation **sin volteo horizontal** (voltear cambia el significado: curva izquierda ↔ derecha). El test oficial es la métrica fiable; la validación aleatoria es optimista porque GTSRB tiene secuencias de la misma señal.
-- **CLIP zero-shot** para las señales que GTSRB no tiene (aparcamiento, R-307/R-308) y como plan B cuando la ResNet duda.
+- **ResNet18 + fine-tuning en GTSRB**: *transfer learning* desde ImageNet. Data augmentation **sin volteo horizontal** (voltear cambia el significado: curva izquierda ↔ derecha). La validación separa **tracks enteras** (GTSRB guarda ~30 fotos seguidas de la misma señal física; si se separa por foto, val tiene casi las mismas imágenes que train y sale optimista).
+  - **Resultado**: **98,9 %** en el test oficial (12.630 imágenes) tras 10 épocas (9,7 min en una RTX 4060), frente al **27,5 % de CLIP zero-shot** con los mismos prompts. La ResNet además es más rápida (~1-2 ms frente a ~3 ms por señal).
+  - **Errores**: casi todos entre señales que se parecen de verdad: curva doble ↔ intersección con prioridad (triángulos con un símbolo pequeño) y fin de prohibición de adelantar ↔ prohibido adelantar (mismo dibujo con una barra gris). La peor clase es «curva doble» (F1 0,79).
+  - **Umbral de confianza 0,8** (`conf_min_gtsrb`): en el test acepta el 97,8 % de las señales y acierta el 99,7 % de las aceptadas. Lo que la ResNet no conoce (una señal cortada por el borde, un cartel) se queda en ~0,6 y se descarta. Sin este umbral, una señal de «no aparcar» medio fuera de la foto salía como «120 km/h».
+  - Se descartan también las cajas con forma imposible para una señal (más de el doble de ancha que alta o al revés).
+- **CLIP zero-shot** solo para las señales que GTSRB no tiene (aparcamiento, R-307/R-308) y para las 43 clases mientras no haya ResNet. Ya no se usa como plan B cuando la ResNet duda: con un 27,5 % de acierto empeoraba el resultado.
+- **YOLO-World** recibe como texto `traffic sign`, `stop sign`, `road sign`, `speed limit sign`, `warning sign`, `circular traffic sign` y `triangular road sign`. Describir la forma subió la detección de 8 a 9 de 10 señales (señales reales de GTSRB pegadas en una foto de calle) sin añadir falsos positivos en fotos sin señales.
 - **Líneas con visión clásica**: sin datos etiquetados, explicable y rápido. Se mide la fracción pintada y el número de trozos a lo largo de la recta ajustada. En vídeo se usa voto por mayoría entre frames. Antes se comprueba con **CLIP zero-shot** que la imagen sea una carretera vista desde el coche (`conf_calzada`): en las pruebas, una acera al sol y los cuellos de dos camisas salían como «línea discontinua». Con la comprobación, las carreteras dan 0,94-0,98 y el resto 0,00. Además, si más del 20 % de la calzada parece pintura, no se buscan líneas.
 - **Distancia pinhole con la ALTURA** de la caja (`d = H·f/h`): no depende de si el coche se ve de frente o de lado. Se compara con Depth Anything V2 métrico. Limitaciones: FOV supuesto y vehículos cortados por el borde.
 - **Vídeo**: se analizan 5 fps (no 30) y a 960 px como máximo; ByteTrack mantiene los IDs y, si la distancia de un vehículo baja más de 1,5 m/s, se genera un aviso. En la pista de audio las frases van **en cola**: si salta un aviso mientras el asistente aún habla, espera a que termine en vez de pisarlo.

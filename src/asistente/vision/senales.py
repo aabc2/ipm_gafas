@@ -4,8 +4,10 @@
    "traffic sign". El YOLO normal (COCO) solo conoce "stop sign".
 2. CLASIFICACIÓN de cada recorte:
    a) ResNet18 entrenada por nosotros en GTSRB (43 clases).
-   b) CLIP zero-shot para las señales que GTSRB no tiene (aparcamiento) y como
-      plan B cuando la ResNet duda o aún no se ha entrenado.
+   b) CLIP zero-shot para las señales que GTSRB no tiene (aparcamiento) y, solo
+      mientras no se haya entrenado la ResNet, para las 43 clases.
+   Si la ResNet duda (< conf_min_gtsrb), el recorte se descarta: suele ser algo
+   que no es una señal de GTSRB.
 """
 from __future__ import annotations
 
@@ -120,6 +122,8 @@ class DetectorSenales:
         w, h = x2 - x1, y2 - y1
         if w < 12 or h < 12:          # demasiado pequeña para clasificar bien
             return None
+        if not 0.5 <= w / h <= 2.0:   # una señal es casi cuadrada: si no, está cortada o no es una señal
+            return None
         x1, y1 = max(0, int(x1 - margen * w)), max(0, int(y1 - margen * h))
         x2, y2 = min(img.shape[1], int(x2 + margen * w)), min(img.shape[0], int(y2 + margen * h))
         return Image.fromarray(cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2RGB))
@@ -146,7 +150,12 @@ class DetectorSenales:
             if float(p[c]) >= self.cfg.conf_min_gtsrb:
                 return f"gtsrb:{c}", GTSRB[c], float(p[c]), "gtsrb"
 
-        # 3) Plan B: CLIP zero-shot sobre las 43 clases
+            # La ResNet duda: no es una señal de GTSRB (o está muy mal vista). No se
+            # pregunta a CLIP, que en el test de GTSRB solo acierta el 27 % frente
+            # al 98,9 % de la ResNet (scripts/comparar_clip_gtsrb.py).
+            return None
+
+        # 3) Plan B, solo si aún no se ha entrenado la ResNet: CLIP zero-shot sobre las 43 clases
         p = (100 * img_emb @ self.clip["gtsrb"].T).softmax(-1)[0]
         c = int(p.argmax())
         if float(p[c]) >= 0.35:

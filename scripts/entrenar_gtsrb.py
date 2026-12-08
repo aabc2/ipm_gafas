@@ -5,7 +5,8 @@
 
 - Descarga GTSRB con torchvision (~300 MB) en data/gtsrb/.
 - Fine-tuning de una ResNet18 preentrenada en ImageNet (transfer learning).
-- Validación: 10 % del train. Test: el conjunto oficial de test.
+- Validación: 10 % de las *tracks* de cada clase (no de las imágenes, ver
+  `separar_por_tracks`). Test: el conjunto oficial de test.
 - Guarda: models/gtsrb_resnet18.pt, models/gtsrb_metricas.json,
   models/gtsrb_confusion.png y models/gtsrb_curvas.png (para la memoria).
 """
@@ -31,6 +32,28 @@ from tqdm import tqdm
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from asistente.config import DIR_DATOS, DIR_MODELOS, dispositivo  # noqa: E402
 from asistente.vision import clasificador_gtsrb as cg  # noqa: E402
+
+
+def separar_por_tracks(muestras: list[tuple[str, int]], frac_val: float = 0.1, semilla: int = 42):
+    """Índices de train y val separando por *track*.
+
+    GTSRB guarda ~30 fotos seguidas de la MISMA señal física (una "track",
+    archivo `TTTTT_IIIII.ppm`). Si se separa al azar por imagen, val tiene casi
+    las mismas fotos que train y sale optimista. Separando tracks enteras, val
+    son señales que el modelo nunca ha visto, como en la vida real.
+    """
+    rng = np.random.default_rng(semilla)
+    tracks: dict[tuple[int, str], list[int]] = {}
+    for i, (ruta, clase) in enumerate(muestras):
+        tracks.setdefault((clase, Path(ruta).name.split("_")[0]), []).append(i)
+    train, val = [], []
+    for clase in sorted({c for c, _ in tracks}):
+        de_clase = sorted(k for k in tracks if k[0] == clase)
+        n_val = max(1, round(len(de_clase) * frac_val))
+        elegidas = set(map(tuple, rng.permutation(np.array(de_clase, dtype=object))[:n_val]))
+        for k in de_clase:
+            (val if k in elegidas else train).extend(tracks[k])
+    return train, val
 
 
 def epoca(modelo, loader, device, optim=None, scaler=None, sched=None):
@@ -79,12 +102,8 @@ def main():
     train_eval = datasets.GTSRB(raiz, split="train", transform=cg.transform_eval(args.tam))
     test = datasets.GTSRB(raiz, split="test", transform=cg.transform_eval(args.tam), download=True)
 
-    idx = np.random.default_rng(42).permutation(len(train_aug))
-    n_val = len(idx) // 10
-    # OJO: GTSRB tiene secuencias de la misma señal física; un split aleatorio
-    # mete imágenes casi iguales en train y val (val algo optimista). El test
-    # oficial sí es independiente: esa es la métrica que hay que reportar.
-    train_ds, val_ds = Subset(train_aug, idx[n_val:]), Subset(train_eval, idx[:n_val])
+    idx_train, idx_val = separar_por_tracks(train_aug._samples)
+    train_ds, val_ds = Subset(train_aug, idx_train), Subset(train_eval, idx_val)
 
     kw = dict(batch_size=args.batch, num_workers=args.workers, pin_memory=device == "cuda")
     dl_train = DataLoader(train_ds, shuffle=True, **kw)
@@ -128,6 +147,7 @@ def main():
     ax[1].plot(hist["train_acc"], label="train"); ax[1].plot(hist["val_acc"], label="val"); ax[1].set_title("Accuracy")
     for a in ax:
         a.set_xlabel("época"); a.legend()
+        a.set_xticks(range(len(hist["train_loss"])), [str(i + 1) for i in range(len(hist["train_loss"]))])
     fig.tight_layout(); fig.savefig(DIR_MODELOS / "gtsrb_curvas.png", dpi=120)
 
     fig, ax = plt.subplots(figsize=(14, 14))
