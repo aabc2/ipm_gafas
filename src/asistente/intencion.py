@@ -38,12 +38,13 @@ class Intencion(str, Enum):
     DESCONOCIDA = "desconocida"
 
 
+# Intención -> clave de la funcionalidad que la atiende (ver funcionalidades/__init__.py)
 FUNCIONALIDAD = {
-    Intencion.SIGNIFICADO: 1, Intencion.APARCAR: 1, Intencion.ADELANTAR: 1,
-    Intencion.PRIORIDAD: 1, Intencion.PASAR: 1, Intencion.VELOCIDAD: 1,
-    Intencion.RESALTAR: 2, Intencion.DISTANCIA: 2,
-    Intencion.BUSCAR: 3, Intencion.CONTAR: 3, Intencion.DESCRIBIR: 3,
-    Intencion.SOMNOLENCIA: 4,
+    Intencion.SIGNIFICADO: "senales", Intencion.APARCAR: "senales", Intencion.ADELANTAR: "senales",
+    Intencion.PRIORIDAD: "senales", Intencion.PASAR: "senales", Intencion.VELOCIDAD: "senales",
+    Intencion.RESALTAR: "vehiculos", Intencion.DISTANCIA: "vehiculos",
+    Intencion.BUSCAR: "general", Intencion.CONTAR: "general", Intencion.DESCRIBIR: "general",
+    Intencion.SOMNOLENCIA: "somnolencia",
 }
 
 # Palabras que identifican a los usuarios de la vía de la funcionalidad 2.
@@ -96,7 +97,7 @@ class ResultadoIntencion:
     objeto: str | None = None   # BUSCAR / CONTAR: de qué objeto se habla ("papelera")
 
     @property
-    def funcionalidad(self) -> int | None:
+    def funcionalidad(self) -> str | None:
         return FUNCIONALIDAD.get(self.intencion)
 
 

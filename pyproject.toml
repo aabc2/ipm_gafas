@@ -3,7 +3,7 @@ name = "asistente-ar"
 version = "0.1.0"
 description = "Asistente multimodal de realidad aumentada para la conducción (práctica IPM)"
 readme = "README.md"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11,<3.14"
 dependencies = [
     # Deep learning (con CUDA, ver [tool.uv.sources])
     "torch>=2.5",
@@ -20,6 +20,7 @@ dependencies = [
     # Audio
     "gtts",
     "soundfile",
+    "imageio-ffmpeg",       # ffmpeg propio por si no está en el PATH (vídeo con voz y Whisper)
     # Imagen / vídeo / datos
     "opencv-python",
     "numpy",

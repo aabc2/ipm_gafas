@@ -29,6 +29,7 @@ def dispositivo() -> str:
 @dataclass
 class Config:
     device: str = field(default_factory=dispositivo)
+    dir_salidas: Path = DIR_SALIDAS        # dónde se guardan imágenes, audios y vídeos generados
 
     # --- Voz ---
     whisper_modelo: str = "small"          # tiny / base / small / medium / turbo
@@ -66,7 +67,7 @@ class Config:
     # --- Funcionalidad 4: somnolencia (cabezadas) ---
     somnolencia_ancho_px: int = 320        # se analiza una versión pequeña del frame
     cabezada_umbral_grados: float = 15.0   # cuánto tiene que bajar la mirada respecto a lo normal
-    cabezada_t_min: float = 0.5            # s que tiene que mantenerse abajo
+    cabezada_t_min: float = 0.2            # s abajo: una cabezada real cae y rebota en ~0,3 s
     cabezada_t_bajada_max: float = 1.0     # s máximos para bajar (más lento = cuesta, no cabezada)
     somnolencia_tau_base: float = 4.0      # s de la media móvil que define "mirada normal"
     somnolencia_ventana: float = 60.0      # s: varias cabezadas en esta ventana = aviso fuerte

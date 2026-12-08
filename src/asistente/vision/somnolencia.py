@@ -49,7 +49,7 @@ class EstadoSomnolencia:
     cabezadas: list[float] = field(default_factory=list)
 
 
-class MonitorSomnolencia:
+class DetectorCabezadas:
     """Se le pasan los frames de un vídeo en orden (con su segundo `t`)."""
 
     def __init__(self, cfg: Config = CONFIG):

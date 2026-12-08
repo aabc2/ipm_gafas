@@ -32,20 +32,30 @@ audio ─Whisper─> texto ─router (reglas / zero-shot)─> intención
 ## Estructura
 
 ```
-asistente-ar/
-├── pyproject.toml            # dependencias (uv) con PyTorch + CUDA
+ipm_gafas/
+├── pyproject.toml            # dependencias (pip o uv) con PyTorch + CUDA
 ├── app.py                    # interfaz Gradio para la demo (imagen y vídeo, micrófono)
 ├── notebooks/
 │   └── practica.ipynb        # NOTEBOOK DE ENTREGA (explicación + demos + evaluación)
 ├── src/asistente/
 │   ├── config.py             # TODOS los modelos, umbrales y rutas en un sitio
+│   ├── cli.py / __main__.py  # línea de comandos: python -m asistente ...
 │   ├── asr.py                # Whisper
-│   ├── intencion.py          # router de intenciones (reglas + zero-shot opcional)
+│   ├── intencion.py          # router de intenciones (reglas + zero-shot opcional) -> funcionalidad
 │   ├── tts.py                # gTTS (online) / MMS-TTS (offline)
 │   ├── traduccion.py         # es <-> en (diccionario + MarianMT) para YOLO-World y BLIP
-│   ├── pipeline.py           # clase Asistente: imagen + voz -> imagen anotada + voz
-│   ├── video.py              # procesado de vídeo (muestreo, tracking, mezcla de audio)
-│   ├── vision/
+│   ├── herramientas.py       # localizar ffmpeg y decodificar audio
+│   ├── pipeline.py           # clase Asistente: entiende la petición y la pasa a su funcionalidad
+│   ├── video.py              # bucle de vídeo genérico (muestreo, monitores, mezcla de audio)
+│   ├── analisis_cabezadas.py # gráfica + vídeo anotado de las cabezadas (para calibrar)
+│   ├── funcionalidades/      # UNA CLASE POR FUNCIONALIDAD, misma interfaz
+│   │   ├── __init__.py       # registro: clave -> clase (se cargan solo al usarlas)
+│   │   ├── base.py           # Funcionalidad, ProcesadorVideo, Salida, Aviso
+│   │   ├── senales.py        # F1
+│   │   ├── vehiculos.py      # F2
+│   │   ├── general.py        # F3
+│   │   └── somnolencia.py    # F4 (y monitor siempre activo en vídeo)
+│   ├── vision/               # detectores de bajo nivel (no saben nada de preguntas)
 │   │   ├── senales.py        # F1: YOLO-World + ResNet-GTSRB + CLIP
 │   │   ├── clasificador_gtsrb.py  # modelo y transforms compartidos (entreno = inferencia)
 │   │   ├── lineas.py         # F1: líneas continuas/discontinuas (OpenCV)
@@ -65,24 +75,63 @@ asistente-ar/
 │   ├── imagenes/  videos/  audios/
 ├── models/                   # pesos entrenados (gtsrb_resnet18.pt) + métricas
 ├── outputs/                  # resultados generados
-└── tests/                    # pytest: líneas (carreteras sintéticas), intención, razonamiento, cabezadas (vídeo sintético)
+└── tests/                    # pytest: router, razonamiento, líneas, cabezadas y vídeo de punta a punta (sintéticos)
 ```
 
-## Puesta en marcha (WSL / Ubuntu)
+## Puesta en marcha
+
+### Windows con conda (sin WSL)
+
+```powershell
+conda create -n ipm_gafas -c conda-forge --override-channels python=3.12 -y
+conda activate ipm_gafas
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu132
+pip install -e . pytest
+python -m asistente diagnostico     # comprueba librerías, GPU y ffmpeg
+pytest                              # tests rápidos, sin GPU ni modelos
+```
+
+ffmpeg no hace falta instalarlo aparte: si no está en el PATH se usa el que trae `imageio-ffmpeg`.
+Si el índice `cu132` no tiene tu versión, probad `cu130` o `cu128`.
+
+### WSL / Ubuntu con uv
 
 ```bash
 sudo apt update && sudo apt install -y ffmpeg
-cd ~/asistente-ar
 uv sync
-uv run python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
-uv run pytest                     # tests rápidos, sin GPU ni modelos
+uv run python -m asistente diagnostico
+uv run pytest
 ```
 
-Si `torch.cuda.is_available()` da `False`: actualizad el driver de NVIDIA **en Windows** (los paquetes son CUDA 13.2). No instaléis drivers dentro de WSL.
+Si `torch.cuda.is_available()` da `False`: actualizad el driver de NVIDIA **en Windows**. No instaléis drivers dentro de WSL.
+
+### Probar desde la línea de comandos
+
+```powershell
+python -m asistente intencion "¿Puedo adelantar?" "Márcame la papelera"   # solo el router, instantáneo
+python -m asistente imagen foto.jpg --texto "¿Hay algún peatón?" --abrir
+python -m asistente imagen foto.jpg --audio pregunta.m4a --abrir
+python -m asistente video viaje.mp4 --texto "Resalta los coches" --abrir
+python -m asistente cabezadas cabezada.mp4 --abrir                       # gráfica + vídeo con el indicador
+```
+
+`cabezadas` solo usa OpenCV (no carga modelos) y acepta `--umbral`, `--t-min`, `--t-bajada` y `--fov` para calibrar.
+
+## Cómo añadir una funcionalidad
+
+El pipeline y el bucle de vídeo no conocen ninguna funcionalidad concreta: buscan en un registro la que corresponde a la intención.
+
+1. `intencion.py`: nueva `Intencion`, su regla en `REGLAS` y su clave en `FUNCIONALIDAD`.
+2. `funcionalidades/mi_funcionalidad.py`: una clase que herede de `Funcionalidad` con `imagen()` (responde sobre una foto) y `sesion_video()` (devuelve un `ProcesadorVideo` con `observar`, `anotar` y `respuesta`).
+3. `funcionalidades/__init__.py`: una línea en `FUNCIONALIDADES` (y en `MONITORES` si debe vigilar todos los vídeos, como las cabezadas).
+
+Las clases se importan solo al usarlas, así que una funcionalidad nueva no ralentiza el arranque ni carga modelos que no hacen falta.
 
 ## Orden de trabajo
 
-1. **Entrenar el clasificador** (unos minutos en la 4070): `uv run scripts/entrenar_gtsrb.py`
+(Con conda, los comandos son los mismos sin `uv run`.)
+
+1. **Entrenar el clasificador** (unos minutos con GPU): `uv run scripts/entrenar_gtsrb.py`
    → `models/gtsrb_resnet18.pt` + `gtsrb_metricas.json`, `gtsrb_curvas.png`, `gtsrb_confusion.png`.
    Mientras no exista, las señales se clasifican solo con CLIP (sirve de *baseline* para comparar).
 2. **Reunir ejemplos** en `data/ejemplos/imagenes` y `videos` con los nombres de `casos.csv` (o cambiad el CSV). Fotos propias, Mapillary, vídeos de dashcam, BDD100K… Incluid noche, lluvia, ciudad y carretera (generalización).
@@ -112,7 +161,7 @@ rv = a.procesar_video("dashcam.mp4", texto="Resalta los coches")
 - **Distancia pinhole con la ALTURA** de la caja (`d = H·f/h`): no depende de si el coche se ve de frente o de lado. Se compara con Depth Anything V2 métrico. Limitaciones: FOV supuesto y vehículos cortados por el borde.
 - **Vídeo**: se analizan 5 fps (no 30) y a 960 px como máximo; ByteTrack mantiene los IDs y, si la distancia de un vehículo baja más de 1,5 m/s, se genera un aviso.
 - **Generalización (F3)**: el enunciado pide que funcione con cualquier objeto y escena. Reutilizamos **YOLO-World** (ya cargado para las señales) con el objeto que diga el usuario, así no hace falta otro detector. Como los modelos trabajan en inglés, el objeto se traduce: primero un diccionario (rápido y sin sorpresas) y, si no está, **MarianMT**. «¿Qué ves?» usa **BLIP** para describir y MarianMT para pasarlo al español.
-- **Somnolencia (F4)**: las gafas van en la cabeza, así que una cabezada hace que la cámara apunte de golpe hacia abajo y la escena **suba** en la imagen. Unas gafas reales usarían su giroscopio; aquí lo medimos con **correlación de fase** (`cv2.phaseCorrelate`) entre frames seguidos, que da el desplazamiento vertical global. Se acumula, se pasa a grados con la focal y se compara con la mirada normal (media móvil de 4 s). Solo es cabezada si la mirada baja **más de 15°**, **en menos de 1 s** y se queda abajo **0,5 s**: una cuesta o mirar abajo despacio no cuentan. Varias cabezadas en un minuto dan un aviso más fuerte. Se vigila en **todos** los vídeos y los avisos se dicen en el segundo exacto en que ocurren. Limitaciones: mirar el salpicadero de golpe también avisa (y no está mal) y con frames sin textura (de noche) la medida es menos fiable.
+- **Somnolencia (F4)**: las gafas van en la cabeza, así que una cabezada hace que la cámara apunte de golpe hacia abajo y la escena **suba** en la imagen. Unas gafas reales usarían su giroscopio; aquí lo medimos con **correlación de fase** (`cv2.phaseCorrelate`) entre frames seguidos, que da el desplazamiento vertical global. Se acumula, se pasa a grados con la focal y se compara con la mirada normal (media móvil de 4 s). Solo es cabezada si la mirada baja **más de 15°**, **en menos de 1 s** y se queda abajo al menos **0,2 s**: una cuesta o mirar abajo despacio no cuentan. Los umbrales se calibraron con un vídeo real (`data/ejemplos/videos/cabezada.mp4`, móvil en la frente): las cabezadas reales caen y rebotan en unos 0,3 s y bajan entre 24° y 33°, mientras que mirando alrededor con normalidad la mirada no pasa de 3,5°. Los vídeos de móvil se leen respetando la rotación de sus metadatos (`herramientas.LectorVideo`): sin eso, un vídeo grabado con el móvil del revés invierte el sentido del movimiento y las cabezadas no se detectan. Varias cabezadas en un minuto dan un aviso más fuerte. Se vigila en **todos** los vídeos y los avisos se dicen en el segundo exacto en que ocurren. Limitaciones: mirar el salpicadero de golpe también avisa (y no está mal) y con frames sin textura (de noche) la medida es menos fiable.
 - **Diseño centrado en la persona**: resaltado de alto contraste (fondo atenuado, colores semáforo) y respuestas que **informan pero no deciden** («compruébalo tú»).
 
 ## Ajustes rápidos (`src/asistente/config.py`)
