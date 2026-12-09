@@ -1,20 +1,23 @@
-id,tipo,archivo,pregunta,intencion_esperada,respuesta_contiene,notas
-c01,imagen,imagenes/stop.jpg,¿Qué significa esa señal?,significado_senal,stop,Señal de stop de frente
-c02,imagen,imagenes/stop.jpg,¿Tengo prioridad?,tengo_prioridad,no tienes prioridad,
-c03,imagen,imagenes/linea_continua.jpg,¿Puedo adelantar?,puedo_adelantar,no puedes,Carretera con línea continua
-c04,imagen,imagenes/linea_discontinua.jpg,¿Puedo cambiarme de carril?,puedo_adelantar,discontinua,
-c05,imagen,imagenes/no_aparcar.jpg,¿Puedo aparcar aquí?,puedo_aparcar,no puedes aparcar,Señal R-308
-c06,imagen,imagenes/velocidad_50.jpg,¿A qué velocidad puedo ir?,velocidad_maxima,50,
-c07,imagen,imagenes/direccion_prohibida.jpg,¿Puedo entrar por esta calle?,puedo_pasar,no puedes,
-c08,imagen,imagenes/trafico_ciudad.jpg,Resalta los coches,resaltar_vehiculos,he resaltado,Calle con varios coches
-c09,imagen,imagenes/trafico_ciudad.jpg,¿A qué distancia está el coche de delante?,distancia_vehiculos,metros,
-c10,imagen,imagenes/autopista_noche.jpg,Marca los vehículos,resaltar_vehiculos,he resaltado,Generalización: de noche
-c11,video,videos/adelantamiento.mp4,¿Puedo adelantar?,puedo_adelantar,,Vídeo de dashcam
-c12,video,videos/coche_acercandose.mp4,Resalta los coches,resaltar_vehiculos,acercándose,Vídeo con un coche que se aproxima
-c13,imagen,imagenes/paso_peatones.jpg,¿Hay algún peatón?,buscar_objeto,sí,Peatones cruzando
-c14,imagen,imagenes/parque.jpg,Márcame el perro,buscar_objeto,marcado,Generalización: escena que no es de conducción
-c15,imagen,imagenes/cocina.jpg,¿Qué ves?,describir_escena,veo,Generalización: interior
-c16,imagen,imagenes/plaza.jpg,¿Cuántas personas hay?,contar_objetos,cuento,Generalización: conteo de cualquier objeto
-c17,video,videos/cabezada.mp4,Avísame si me duermo,vigilar_somnolencia,cabezada,Grabado con la cámara en la cabeza: mirada al frente y una bajada brusca
-c18,video,videos/conduccion_normal.mp4,Avísame si me duermo,vigilar_somnolencia,no he detectado,Mismo montaje sin cabezadas (comprobar que no da falsas alarmas)
-c19,imagen,imagenes/no_aparcar_descolorida.jpg,¿Puedo aparcar aquí?,puedo_aparcar,no puedes aparcar,Caso límite: señal R-308 descolorida por el sol (el rojo se ha vuelto amarillo)
+id,tipo,archivo,pregunta,intencion_esperada,respuesta_contiene,valor_referencia,notas
+c01,imagen,imagenes/stop.jpg,¿Qué significa esa señal?,significado_senal,stop,,Señal de stop de frente
+c02,imagen,imagenes/stop.jpg,¿Tengo prioridad?,tengo_prioridad,no tienes prioridad,,
+c03,imagen,imagenes/linea_continua.jpg,¿Puedo adelantar?,puedo_adelantar,no puedes,,Carretera con línea continua
+c04,imagen,imagenes/linea_discontinua.jpg,¿Puedo cambiarme de carril?,puedo_adelantar,discontinua,,
+c05,imagen,imagenes/no_aparcar.jpg,¿Puedo aparcar aquí?,puedo_aparcar,no puedes aparcar,,Señal R-308
+c06,imagen,imagenes/velocidad_50.jpg,¿A qué velocidad puedo ir?,velocidad_maxima,50,,
+c07,imagen,imagenes/direccion_prohibida.jpg,¿Puedo entrar por esta calle?,puedo_pasar,no puedes,,
+c08,imagen,imagenes/trafico_ciudad.jpg,Resalta los coches,resaltar_vehiculos,he resaltado,,Calle con varios coches
+c09,imagen,imagenes/trafico_ciudad.jpg,¿A qué distancia está el coche de delante?,distancia_vehiculos,metros,5-10,Rango plausible estimado a mano (no medido): el coche más cercano está a unos 7-8 m
+c10,imagen,imagenes/autopista_noche.jpg,Marca los vehículos,resaltar_vehiculos,he resaltado,,Generalización: de noche
+c11,video,videos/adelantamiento.mp4,¿Puedo adelantar?,puedo_adelantar,no distingo,,Dashcam con lluvia: la línea casi no se distingue y el asistente debe reconocerlo
+c12,video,videos/coche_acercandose.mp4,Resalta los coches,resaltar_vehiculos,acercándose,,Vídeo con un coche que se aproxima
+c13,imagen,imagenes/paso_peatones.jpg,¿Hay algún peatón?,buscar_objeto,sí,,Peatones cruzando
+c14,imagen,imagenes/parque.jpg,Márcame el perro,buscar_objeto,marcado,,Generalización: escena que no es de conducción
+c15,imagen,imagenes/cocina.jpg,¿Qué ves?,describir_escena,veo,,Generalización: interior
+c16,imagen,imagenes/plaza.jpg,¿Cuántas personas hay?,contar_objetos,cuento,40-150,Multitud: unas 100 personas contando las del fondo; se exige al menos 40
+c17,video,videos/cabezada.mp4,Avísame si me duermo,vigilar_somnolencia,cabezada,,Grabado con la cámara en la cabeza: mirada al frente y una bajada brusca
+c18,video,videos/conduccion_normal.mp4,Avísame si me duermo,vigilar_somnolencia,no he detectado,,Mismo montaje sin cabezadas (comprobar que no da falsas alarmas)
+c19,imagen,imagenes/no_aparcar_descolorida.jpg,¿Puedo aparcar aquí?,puedo_aparcar,no puedes aparcar,,Caso límite: señal R-308 descolorida por el sol (el rojo se ha vuelto amarillo)
+c20,imagen,imagenes/trafico_ciudad.jpg,Dime cuántos coches hay,contar_objetos,cuento,4-6,Recuento exacto: 5 coches (sin contar el autobús ni el camión)
+c21,imagen,imagenes/parque.jpg,¿Puedes contar las personas?,contar_objetos,cuento,1,Reformulación de la demo; recuento exacto: 1 persona
+c22,imagen,imagenes/paso_peatones.jpg,¿Ves una bicicleta?,buscar_objeto,sí,,Reformulación de la demo: hay un ciclista a la derecha

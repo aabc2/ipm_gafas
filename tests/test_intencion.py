@@ -30,6 +30,15 @@ CASOS = [
     ("Busca un perro en el parque", Intencion.BUSCAR),
     ("¿Cuántas personas hay?", Intencion.CONTAR),
     ("¿Cuántos coches hay en la calle?", Intencion.CONTAR),
+    # Reformulaciones que alguien diría en la demo
+    ("¿Puedes contar las personas?", Intencion.CONTAR),
+    ("Cuenta los coches", Intencion.CONTAR),
+    ("Dime cuántos coches hay", Intencion.CONTAR),
+    ("¿Me puedes contar cuántas personas hay?", Intencion.CONTAR),
+    ("¿Ves una bicicleta?", Intencion.BUSCAR),
+    ("¿Ves algún perro?", Intencion.BUSCAR),
+    ("¿Puedes ver alguna papelera?", Intencion.BUSCAR),
+    ("Cuéntame qué significa esa señal", Intencion.SIGNIFICADO),
     ("¿Qué ves?", Intencion.DESCRIBIR),
     ("¿Qué tengo delante?", Intencion.DESCRIBIR),
     ("Describe la escena", Intencion.DESCRIBIR),
@@ -53,6 +62,13 @@ OBJETOS = [
     ("Busca un perro en el parque", "perro"),
     ("¿Cuántas personas hay?", "personas"),
     ("¿Cuántos coches hay en la calle?", "coches"),
+    ("¿Puedes contar las personas?", "personas"),
+    ("Cuenta los coches", "coches"),
+    ("Dime cuántos coches hay", "coches"),
+    ("¿Me puedes contar cuántas personas hay?", "personas"),
+    ("¿Ves una bicicleta?", "bicicleta"),
+    ("¿Ves algún perro?", "perro"),
+    ("¿Puedes ver alguna papelera?", "papelera"),
 ]
 
 

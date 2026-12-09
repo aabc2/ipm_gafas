@@ -64,7 +64,8 @@ class DetectorGeneral:
         if clases != self._clases_actuales:        # set_classes recalcula el texto con CLIP
             self.yolo_world.set_classes(list(clases))
             self._clases_actuales = clases
-        r = self.yolo_world.predict(img, conf=self.cfg.conf_general, device=self.cfg.device, verbose=False)[0]
+        r = self.yolo_world.predict(img, conf=self.cfg.conf_general, imgsz=self.cfg.imgsz_general,
+                                    device=self.cfg.device, verbose=False)[0]
         if r.boxes is None or len(r.boxes) == 0:
             return []
         dets = [Deteccion(objeto_es, float(c), tuple(map(float, b)))

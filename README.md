@@ -142,7 +142,7 @@ Las clases se importan solo al usarlas, así que una funcionalidad nueva no rale
 3. **Audios**: `uv run scripts/generar_audios.py` y grabad también algunos con vuestra voz.
 4. **Demo**: `uv run app.py` → http://localhost:7860 (en WSL se abre desde el navegador de Windows, que se encarga del micrófono).
 5. **Evaluar**: `uv run scripts/evaluar.py` (o `--texto` para saltar Whisper) → `outputs/evaluacion.csv`.
-6. **Notebook**: `notebooks/practica.ipynb` (VS Code con el kernel `.venv`). También está preparado para Colab.
+6. **Notebook**: `notebooks/practica.ipynb` (VS Code con el kernel `.venv`). En Colab (con GPU) se sube el zip de la entrega a `/content` y se ejecuta todo; sin zip, la primera celda clona la rama de la entrega y la sección 2.1 entrena la ResNet.
 
 También se puede usar desde Python:
 
@@ -157,24 +157,37 @@ rv = a.procesar_video("dashcam.mp4", texto="Resalta los coches")
 
 ## Evaluación (`scripts/evaluar.py`)
 
-Banco de 19 casos (`data/ejemplos/casos.csv`): 12 fotos y 2 fragmentos de vídeo de Wikimedia Commons con licencia libre (créditos en `data/ejemplos/CREDITOS.md`), 2 vídeos propios para la somnolencia, un caso límite y la misma pregunta en audio (gTTS) para cada caso.
+Banco de 22 casos (`data/ejemplos/casos.csv`): 12 fotos y 2 fragmentos de vídeo de Wikimedia Commons con licencia libre (créditos en `data/ejemplos/CREDITOS.md`), 2 vídeos propios para la somnolencia, un caso límite, reformulaciones que diría alguien en la demo («Dime cuántos coches hay», «¿Puedes contar las personas?», «¿Ves una bicicleta?») y la pregunta en audio (gTTS) de cada caso.
+
+**Qué cuenta como respuesta correcta:** debe contener las palabras de `respuesta_contiene` y, si el caso tiene `valor_referencia`, el primer número que dice debe caer en ese rango. Hay referencias en los recuentos y las distancias:
+- c20: 5 coches contados a mano, se acepta de 4 a 6;
+- c21: 1 persona, exacto;
+- c16: la plaza tiene unas 100 personas con las del fondo, se exige al menos 40;
+- c09: de 5 a 10 m, estimado a mano porque la escena no está medida.
+
+Antes bastaba con que apareciera «cuento» o «metros», así que «cuento 2» y «cuento 20» aprobaban igual.
 
 | Métrica | Resultado |
 |---|---|
-| Intención detectada (Whisper + router) | 19/19 (100 %) |
-| Respuesta correcta | 16/17 (94 %); c11 no tiene respuesta esperada |
+| Intención detectada (Whisper + router) | 22/22 (100 %) |
+| Respuesta correcta | 20/22 (91 %); fallan c19 y c20 |
 | WER de Whisper (`small`) | 0 % (audios sintéticos: con voz real y ruido será peor) |
-| Tiempo medio por caso | ~7 s en total; ~2 s de visión y razonamiento (RTX 4060) |
+| Tiempo medio por caso | ~8 s en total; ~2 s de visión y razonamiento (RTX 4060) |
+| Tests unitarios (`pytest`) | 117 |
 
 **Lo que se arregló gracias al banco:**
-- **Horizonte bajo:** el cielo entraba en la zona de la calzada como «pintura», así que ahora se descartan las manchas grandes que no son alargadas.
+- **Horizonte bajo:** el cielo entraba en la zona de la calzada como «pintura». Ahora se descartan las manchas grandes que no son alargadas.
 - **Varias líneas en un lado:** se mezclaban la línea central y la del borde. Ahora se usa RANSAC y se elige la recta del propio carril.
-- **Avisos que se pisaban:** dos banners en el mismo frame se superponían. Ahora sale uno solo: el del vehículo más cercano, más «(y N más)».
+- **Avisos que se pisaban:** dos banners en el mismo frame se superponían. Ahora sale uno solo, el del vehículo más cercano, con «(y N más)».
 - **Salpicadero:** en la dashcam de los vídeos, el salpicadero ocupaba la parte baja y el limpiaparabrisas parecía una línea. En vídeo se detecta con `DetectorCapo`, porque es la zona que no cambia entre frames, y se recorta.
+- **c11, lluvia:** antes respondía «está permitido adelantar» por un único frame (de 60) en que la línea parecía discontinua. Ahora la respuesta de vídeo exige que la línea se haya clasificado en al menos la mitad de los frames y con un 75 % de acuerdo. Si no, dice que no la distingue con fiabilidad.
+- **Multitudes:** YOLO-World a 640 px perdía la gente del fondo: contaba 20 personas en la plaza. A 1280 px (`imgsz_general`) cuenta 48, y en el parque deja de ver una persona fantasma.
+- **Reformulaciones:** «¿Puedes contar las personas?», «Cuenta los coches», «¿Ves una bicicleta?» y «¿Ves algún perro?» salían como intención desconocida o equivocada. «Dime cuántos coches hay» buscaba el objeto «dime cuántos coches». Ahora tienen reglas y tests.
 
 **Limitaciones que se ven en el banco:**
-- **c19, señal descolorida:** una R-308 con el rojo amarillento por el sol se clasifica como «paso obligatorio por la derecha» al 93 %. Un clasificador de clases cerradas puede equivocarse con mucha seguridad ante algo que no ha visto así.
-- **c11, lluvia:** con lluvia y limpiaparabrisas, la línea amarilla central apenas se distingue.
+- **c19, señal descolorida:** una R-308 con el rojo amarillento por el sol se clasifica como «paso obligatorio por la derecha» al 93 %. Un clasificador de clases cerradas puede equivocarse con mucha seguridad ante algo que no ha visto así. El 98,9 % de GTSRB se mide con recortes limpios de señales conocidas; una escena real añade la detección, el recorte y señales que no se parecen a las de entrenamiento.
+- **c20, coches tapados:** cuenta 3 coches de 5. Los otros dos están medio tapados por otro coche o cortados por el borde de la foto.
+- **Distancias:** no hay ninguna escena medida, así que la referencia de c09 es solo un rango plausible.
 - **Coste:** CLIP descarta bien lo que no es carretera, pero es una red más en cada frame de vídeo.
 
 ## Decisiones técnicas (para la memoria y la defensa)

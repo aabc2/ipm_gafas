@@ -82,3 +82,33 @@ def test_detector_capo_sin_salpicadero():
     for _ in range(8):
         y = capo.actualizar(_bloques(rng, 720, 1280))
     assert y is None
+
+
+# --- Vídeo: la respuesta final solo se da si la línea se ha visto con fiabilidad ---
+from asistente.vision.lineas import Linea, SuavizadorLineas  # noqa: E402
+
+
+def _l(lado, tipo):
+    return Linea(lado, tipo, "blanca", 0.0, 0, (0, 0), (0, 0))
+
+
+def test_suavizador_no_se_fia_de_un_voto_suelto():
+    # Como c11 con lluvia: 60 frames y la línea solo se clasifica en uno
+    s = SuavizadorLineas()
+    for k in range(60):
+        s.actualizar([_l("izquierda", "discontinua" if k == 30 else "desconocida")])
+    assert s.tipo("izquierda") == "desconocida"
+
+
+def test_suavizador_no_se_fia_si_los_frames_no_coinciden():
+    s = SuavizadorLineas()
+    for k in range(40):
+        s.actualizar([_l("izquierda", "continua" if k % 2 else "discontinua")])
+    assert s.tipo("izquierda") == "desconocida"
+
+
+def test_suavizador_da_el_tipo_si_es_fiable():
+    s = SuavizadorLineas()
+    for k in range(40):
+        s.actualizar([_l("izquierda", "discontinua" if k % 10 else "continua")])   # 90 % de acuerdo
+    assert s.tipo("izquierda") == "discontinua"

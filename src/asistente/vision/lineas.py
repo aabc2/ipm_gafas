@@ -230,23 +230,42 @@ class DetectorCapo:
 
 class SuavizadorLineas:
     """Para vídeo: voto por mayoría de los últimos N frames por cada lado.
-    Una discontinua 'parpadea' entre frames; esto evita respuestas inestables."""
+    Una discontinua 'parpadea' entre frames; esto evita respuestas inestables.
 
-    def __init__(self, n: int = 8):
+    Para la respuesta final se mira TODO el vídeo y se exige fiabilidad: que la
+    línea se haya clasificado en bastantes frames (`min_vista`) y que esos
+    frames estén de acuerdo (`min_acuerdo`). Si no, el tipo es «desconocida» y
+    el asistente dice que no la distingue bien en lugar de arriesgarse."""
+
+    def __init__(self, n: int = 8, min_vista: float = 0.5, min_acuerdo: float = 0.75):
         self.hist = {"izquierda": deque(maxlen=n), "derecha": deque(maxlen=n)}
+        self.votos = {"izquierda": Counter(), "derecha": Counter()}
+        self.frames = 0
+        self.min_vista, self.min_acuerdo = min_vista, min_acuerdo
 
     def actualizar(self, lineas: list[Linea]) -> list[Linea]:
+        self.frames += 1
         for l in lineas:
             if l.tipo != "desconocida":
                 self.hist[l.lado].append(l.tipo)
+                self.votos[l.lado][l.tipo] += 1
         for l in lineas:
             if self.hist[l.lado]:
                 l.tipo = Counter(self.hist[l.lado]).most_common(1)[0][0]
         return lineas
 
+    def fiabilidad(self, lado: str) -> tuple[str, float, float]:
+        """(tipo mayoritario, fracción de frames en que se clasificó, acuerdo entre ellos)."""
+        votos = self.votos[lado]
+        n = sum(votos.values())
+        if not n:
+            return "desconocida", 0.0, 0.0
+        tipo, k = votos.most_common(1)[0]
+        return tipo, n / max(self.frames, 1), k / n
+
     def tipo(self, lado: str) -> str:
-        h = self.hist[lado]
-        return Counter(h).most_common(1)[0][0] if h else "desconocida"
+        tipo, vista, acuerdo = self.fiabilidad(lado)
+        return tipo if vista >= self.min_vista and acuerdo >= self.min_acuerdo else "desconocida"
 
 
 def dibujar_lineas(img: np.ndarray, lineas: list[Linea]) -> np.ndarray:

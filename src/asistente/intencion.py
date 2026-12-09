@@ -68,10 +68,12 @@ REGLAS: list[tuple[Intencion, str]] = [
     (Intencion.PRIORIDAD, r"\bprioridad|preferencia|ceder el paso|ceda|quien pasa (primero|antes)|tengo que parar"),
     (Intencion.VELOCIDAD, r"\bvelocidad|a cuanto puedo ir|\blimite\b|km\s*/?\s*h|kilometros por hora|que rapido"),
     (Intencion.PASAR, r"\b(puedo|se puede) (pasar|entrar|girar|torcer|seguir|ir recto|meterme)|direccion prohibida|sentido"),
-    (Intencion.CONTAR, r"\bcuant[oa]s\b"),
+    # «Cuenta los coches», «¿Puedes contar las personas?» (pero no «cuéntame qué significa...»)
+    (Intencion.CONTAR, r"\bcuant[oa]s\b|\b(cuenta|cuentame|contar|contad|contadme)\s+(los|las|todos|todas|cuant\w*)\b"),
     (Intencion.SIGNIFICADO, r"\bsenal|significa|que indica|que quiere decir|que pone|explica"),
     (Intencion.BUSCAR, r"\b(marca|senala|busca|encuentra|localiza|resalta|ensena|muestra)\w*\b"
-                       r"|\bdonde (esta|estan|hay)\b|^\s*hay\b|\bhay (algun|alguna|alguien|un|una|unos|unas)\b"),
+                       r"|\bdonde (esta|estan|hay)\b|^\s*hay\b|\bhay (algun|alguna|alguien|un|una|unos|unas)\b"
+                       r"|\b(ves|veis|ver|detectas|distingues) (algun|alguna|algunos|algunas|un|una|unos|unas|el|la|los|las)\b"),
     (Intencion.RESALTAR, r"\b(coche|coches|vehiculo|vehiculos|camion|moto|trafico)\b"),
 ]
 
@@ -130,9 +132,10 @@ def detectar_intencion(texto: str) -> ResultadoIntencion:
 _PREFIJOS = [
     r"^(por favor\s+)?((me\s+)?puedes\s+|podrias\s+)?"
     r"(marca|señala|busca|encuentra|localiza|resalta|enseña|muestra)(me|mela|melo|melos|melas)?\b",
+    r"^(por favor\s+)?((me\s+)?puedes\s+|podrias\s+)?(cuenta|cuentame|contar|contad|contadme)\b",
     r"^(dime\s+)?donde\s+(esta|estan|hay)\b",
-    r"^(cuantos|cuantas)\b",
-    r"^(ves|hay)\b",
+    r"^(dime\s+)?(cuantos|cuantas)\b",
+    r"^((me\s+)?puedes\s+|podrias\s+)?(ves|veis|ver|detectas|distingues|hay)\b",
 ]
 # Lo que va detrás del objeto y no forma parte de él ("... hay en la calle").
 _CORTES = r"\s(hay|ves|veo|en|por|que|cerca|delante|aqui|ahi|alli|a la (izquierda|derecha))\b"

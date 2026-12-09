@@ -99,3 +99,8 @@ def test_limpiar_coletillas_de_blip():
     assert limpiar_descripcion("a laptop computer sitting on top of a desk") == "a laptop computer on a desk"
     assert limpiar_descripcion("a man sitting on a bench") == "a man sitting on a bench"
     assert limpiar_descripcion("a city street with cars") == "a city street with cars"
+
+
+def test_adelantar_sin_linea_fiable_lo_dice():
+    r = responder_senales(Intencion.ADELANTAR, [], [linea("izquierda", "desconocida")])
+    assert "fiabilidad" in r and "permitido" not in r

@@ -66,6 +66,8 @@ class Config:
 
     # --- Funcionalidad 3: cualquier objeto y escena (generalización) ---
     conf_general: float = 0.15             # YOLO-World con el objeto que pida el usuario
+    # A 640 px la gente del fondo de una multitud se pierde (plaza: 20 personas -> 48 a 1280 px)
+    imgsz_general: int = 1280
     caption_modelo: str = "Salesforce/blip-image-captioning-base"   # describir la escena (en inglés)
     traductor_es_en: str = "Helsinki-NLP/opus-mt-es-en"
     traductor_en_es: str = "Helsinki-NLP/opus-mt-en-es"

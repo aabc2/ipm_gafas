@@ -74,8 +74,8 @@ def responder_senales(intencion: Intencion, senales, lineas) -> str:
             fin = " Además, ha terminado la prohibición de adelantar." if any(s.senal.adelantar for s in senales) else ""
             return ("La línea de la izquierda es discontinua, así que está permitido adelantar." + fin +
                     " Comprueba antes que no viene nadie y que tienes visibilidad.")
-        return ("No veo bien la línea de la izquierda ni señales que lo prohíban. "
-                "No puedo asegurarte si se puede adelantar, compruébalo tú.")
+        return ("No distingo la línea de la izquierda con suficiente fiabilidad para valorar si puedes "
+                "adelantar, y no veo señales que lo prohíban. Compruébalo tú antes de hacerlo.")
 
     if intencion == Intencion.APARCAR:
         no = [s for s in senales if s.senal.aparcar is False]
