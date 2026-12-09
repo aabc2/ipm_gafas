@@ -4,8 +4,10 @@
    "traffic sign". El YOLO normal (COCO) solo conoce "stop sign".
 2. CLASIFICACIÓN de cada recorte:
    a) ResNet18 entrenada por nosotros en GTSRB (43 clases).
-   b) CLIP zero-shot para las señales que GTSRB no tiene (aparcamiento) y como
-      plan B cuando la ResNet duda o aún no se ha entrenado.
+   b) CLIP zero-shot para las señales que GTSRB no tiene (aparcamiento) y, solo
+      mientras no se haya entrenado la ResNet, para las 43 clases.
+   Si la ResNet duda (< conf_min_gtsrb), el recorte se descarta: suele ser algo
+   que no es una señal de GTSRB.
 """
 from __future__ import annotations
 
@@ -21,6 +23,17 @@ from ..config import CONFIG, Config
 from ..conocimiento.senales import EXTRA, GTSRB, PROMPTS_OTRAS, Senal
 from . import clasificador_gtsrb as cg
 from . import dibujo
+
+
+# Para decidir si la imagen es una carretera vista desde el coche antes de buscar
+# líneas: sin esta comprobación, cualquier cosa clara y alargada (una acera al
+# sol, el cuello de una camisa) puede parecer una línea discontinua.
+PROMPTS_CALZADA = ("a photo of a road with lane markings, taken from inside a car",
+                   "a dashcam photo of a highway",
+                   "a photo of a street seen from the driver's seat")
+PROMPTS_NO_CALZADA = ("a photo of a sidewalk", "a photo of people", "a photo of a room indoors",
+                      "a photo of a desk with a laptop", "a photo of a bus", "a photo of a city square",
+                      "a drawing")
 
 
 @dataclass
@@ -55,6 +68,8 @@ class DetectorSenales:
 
     @cached_property
     def clip(self):
+        from ..herramientas import preparar_transformers
+        preparar_transformers()
         from transformers import CLIPModel, CLIPProcessor
 
         modelo = CLIPModel.from_pretrained(self.cfg.clip_modelo).to(self.cfg.device).eval()
@@ -71,9 +86,19 @@ class DetectorSenales:
                 "modelo": modelo, "proc": proc,
                 "extra": emb(prompts_extra + PROMPTS_OTRAS),
                 "gtsrb": emb(prompts_gtsrb),
+                "calzada": emb(list(PROMPTS_CALZADA + PROMPTS_NO_CALZADA)),
             }
 
     # ------------------------------------------------------------------ #
+    def prob_calzada(self, img: np.ndarray) -> float:
+        """Probabilidad (CLIP zero-shot) de que la imagen sea una carretera vista desde el coche."""
+        emb = self._clip_imagen(Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
+        p = (100 * emb @ self.clip["calzada"].T).softmax(-1)[0]
+        return float(p[:len(PROMPTS_CALZADA)].sum())
+
+    def es_calzada(self, img: np.ndarray) -> bool:
+        return self.prob_calzada(img) >= self.cfg.conf_calzada
+
     def detectar(self, img: np.ndarray) -> list[SenalDetectada]:
         r = self.detector.predict(img, conf=self.cfg.conf_senales, device=self.cfg.device,
                                   agnostic_nms=True, verbose=False)[0]
@@ -96,6 +121,8 @@ class DetectorSenales:
         x1, y1, x2, y2 = caja
         w, h = x2 - x1, y2 - y1
         if w < 12 or h < 12:          # demasiado pequeña para clasificar bien
+            return None
+        if not 0.5 <= w / h <= 2.0:   # una señal es casi cuadrada: si no, está cortada o no es una señal
             return None
         x1, y1 = max(0, int(x1 - margen * w)), max(0, int(y1 - margen * h))
         x2, y2 = min(img.shape[1], int(x2 + margen * w)), min(img.shape[0], int(y2 + margen * h))
@@ -123,7 +150,12 @@ class DetectorSenales:
             if float(p[c]) >= self.cfg.conf_min_gtsrb:
                 return f"gtsrb:{c}", GTSRB[c], float(p[c]), "gtsrb"
 
-        # 3) Plan B: CLIP zero-shot sobre las 43 clases
+            # La ResNet duda: no es una señal de GTSRB (o está muy mal vista). No se
+            # pregunta a CLIP, que en el test de GTSRB solo acierta el 27 % frente
+            # al 98,9 % de la ResNet (scripts/comparar_clip_gtsrb.py).
+            return None
+
+        # 3) Plan B, solo si aún no se ha entrenado la ResNet: CLIP zero-shot sobre las 43 clases
         p = (100 * img_emb @ self.clip["gtsrb"].T).softmax(-1)[0]
         c = int(p.argmax())
         if float(p[c]) >= 0.35:

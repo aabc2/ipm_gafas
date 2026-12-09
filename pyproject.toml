@@ -3,7 +3,7 @@ name = "asistente-ar"
 version = "0.1.0"
 description = "Asistente multimodal de realidad aumentada para la conducción (práctica IPM)"
 readme = "README.md"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11,<3.14"
 dependencies = [
     # Deep learning (con CUDA, ver [tool.uv.sources])
     "torch>=2.5",
@@ -14,11 +14,13 @@ dependencies = [
     "lap",                  # lo necesita el tracking de ultralytics (no se autoinstala con uv)
     "clip @ git+https://github.com/ultralytics/CLIP.git",  # lo necesita YOLO-World
     "openai-whisper",       # voz -> texto
-    "transformers>=4.45",   # CLIP (señales extra), Depth Anything, MMS-TTS, zero-shot
+    "transformers>=4.45",   # CLIP (señales extra), Depth Anything, MMS-TTS, zero-shot, BLIP, MarianMT
+    "sentencepiece",        # lo necesita el tokenizador de MarianMT (traducción es <-> en)
     "accelerate",
     # Audio
     "gtts",
     "soundfile",
+    "imageio-ffmpeg",       # ffmpeg propio por si no está en el PATH (vídeo con voz y Whisper)
     # Imagen / vídeo / datos
     "opencv-python",
     "numpy",

@@ -22,8 +22,10 @@ import numpy as np
 from ..config import CONFIG, Config
 from . import dibujo
 
-# id COCO -> (nombre, altura real aproximada en metros)
+# id COCO -> (nombre, altura real aproximada en metros). Incluye a los peatones:
+# son los usuarios más vulnerables y lo primero que interesa ver al conducir.
 VEHICULOS_COCO = {
+    0: ("peatón", 1.7),
     1: ("bicicleta", 1.7),   # con ciclista
     2: ("coche", 1.5),
     3: ("moto", 1.5),        # con motorista
@@ -67,6 +69,8 @@ class DetectorVehiculos:
 
     @cached_property
     def depth(self):
+        from ..herramientas import preparar_transformers
+        preparar_transformers()
         from transformers import pipeline
 
         return pipeline("depth-estimation", model=self.cfg.depth_modelo,

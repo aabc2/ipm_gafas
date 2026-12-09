@@ -35,7 +35,9 @@ def video(video_path, audio_path, texto):
 
 EJEMPLOS = ("Ejemplos: «¿Qué significa esa señal?», «¿Puedo adelantar?», «¿Puedo aparcar aquí?», "
             "«¿Tengo prioridad?», «¿A qué velocidad puedo ir?», «Resalta los coches», "
-            "«¿A qué distancia está el coche de delante?»")
+            "«¿A qué distancia está el coche de delante?», «¿Hay algún peatón?», «Márcame la papelera», "
+            "«¿Cuántas personas hay?», «¿Qué ves?» y, con vídeo, «Avísame si me duermo» "
+            "(las cabezadas se vigilan siempre en los vídeos).")
 
 with gr.Blocks(title="Asistente AR de conducción") as demo:
     gr.Markdown("# 🕶️ Asistente AR de conducción\n" + EJEMPLOS)

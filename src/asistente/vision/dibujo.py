@@ -13,6 +13,7 @@ AMARILLO = (0, 210, 255)
 VERDE = (60, 200, 60)
 BLANCO = (255, 255, 255)
 AZUL = (230, 140, 30)
+MORADO = (180, 60, 160)
 
 
 @lru_cache(maxsize=8)

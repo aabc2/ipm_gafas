@@ -15,9 +15,11 @@ def _modelo(nombre: str, device: str):
 
 def transcribir(ruta_audio: str) -> str:
     """Devuelve el texto de la petición hablada (forzando español)."""
+    from .herramientas import cargar_audio
+
     modelo = _modelo(CONFIG.whisper_modelo, CONFIG.device)
     resultado = modelo.transcribe(
-        str(ruta_audio),
+        cargar_audio(str(ruta_audio)),          # audio ya decodificado a 16 kHz (lo que espera Whisper)
         language=CONFIG.idioma,
         fp16=CONFIG.device == "cuda",
     )

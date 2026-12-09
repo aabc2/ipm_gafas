@@ -46,3 +46,69 @@ def test_color_amarillo():
 
 def test_sin_lineas():
     assert detectar_lineas(np.full((720, 1280, 3), 70, np.uint8)) == []
+
+
+def test_superficie_clara_no_son_lineas():
+    """Una acera al sol o nieve: casi todo parece pintura, pero no hay líneas que clasificar."""
+    img = carretera("discontinua", "continua")
+    img[int(720 * 0.55):] = cv2.add(img[int(720 * 0.55):], np.full_like(img[int(720 * 0.55):], 150))
+    assert detectar_lineas(img) == []
+
+
+def _bloques(rng, h, w, lado=40):
+    """Textura que cambia en cada frame, en bloques grandes (como una carretera moviéndose)."""
+    pequeno = rng.integers(0, 255, (h // lado, w // lado, 3), dtype=np.uint8)
+    return cv2.resize(pequeno, (w, h), interpolation=cv2.INTER_NEAREST)
+
+
+def test_detector_capo_encuentra_el_salpicadero():
+    from asistente.vision.lineas import DetectorCapo
+
+    rng = np.random.default_rng(1)
+    salpicadero = np.full((180, 1280, 3), 40, np.uint8)            # parte baja quieta (25 %)
+    capo = DetectorCapo()
+    y = None
+    for _ in range(8):
+        carretera_que_se_mueve = _bloques(rng, 540, 1280)
+        y = capo.actualizar(np.vstack([carretera_que_se_mueve, salpicadero]))
+    assert y is not None and 0.70 <= y <= 0.75
+
+
+def test_detector_capo_sin_salpicadero():
+    from asistente.vision.lineas import DetectorCapo
+
+    rng = np.random.default_rng(2)
+    capo = DetectorCapo()
+    for _ in range(8):
+        y = capo.actualizar(_bloques(rng, 720, 1280))
+    assert y is None
+
+
+# --- Vídeo: la respuesta final solo se da si la línea se ha visto con fiabilidad ---
+from asistente.vision.lineas import Linea, SuavizadorLineas  # noqa: E402
+
+
+def _l(lado, tipo):
+    return Linea(lado, tipo, "blanca", 0.0, 0, (0, 0), (0, 0))
+
+
+def test_suavizador_no_se_fia_de_un_voto_suelto():
+    # Como c11 con lluvia: 60 frames y la línea solo se clasifica en uno
+    s = SuavizadorLineas()
+    for k in range(60):
+        s.actualizar([_l("izquierda", "discontinua" if k == 30 else "desconocida")])
+    assert s.tipo("izquierda") == "desconocida"
+
+
+def test_suavizador_no_se_fia_si_los_frames_no_coinciden():
+    s = SuavizadorLineas()
+    for k in range(40):
+        s.actualizar([_l("izquierda", "continua" if k % 2 else "discontinua")])
+    assert s.tipo("izquierda") == "desconocida"
+
+
+def test_suavizador_da_el_tipo_si_es_fiable():
+    s = SuavizadorLineas()
+    for k in range(40):
+        s.actualizar([_l("izquierda", "discontinua" if k % 10 else "continua")])   # 90 % de acuerdo
+    assert s.tipo("izquierda") == "discontinua"

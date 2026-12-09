@@ -5,7 +5,9 @@ Pasos:
  2. Máscara de pintura: blanco (poca saturación, mucho brillo) o amarillo (HSV).
  3. Bordes de Canny + transformada de Hough probabilística -> segmentos.
  4. Se separan en línea izquierda (pendiente negativa) y derecha (positiva) y
-    se ajusta una recta x = a*y + b por cada lado.
+    en cada lado se elige la recta con RANSAC: la que más segmentos explica y,
+    entre las buenas, la más cercana al centro (la de nuestro carril). Así no
+    se mezclan la línea central con la del borde de la calzada.
  5. Se recorre la recta de abajo arriba y se mide qué fracción está pintada
     y en cuántos trozos: casi todo pintado = continua; trozos con huecos = discontinua.
 
@@ -26,6 +28,9 @@ from . import dibujo
 ROI_Y_SUP = 0.60    # dónde empieza la calzada (aprox. por debajo del horizonte)
 ROI_Y_INF = 0.95    # se descarta el capó
 ROI_X_SUP = (0.38, 0.62)
+# Las líneas ocupan poco de la calzada (~3 %). Si más de esto parece pintura,
+# es una superficie clara (acera al sol, nieve...) y no se buscan líneas.
+MAX_PINTURA = 0.20
 
 
 @dataclass
@@ -53,19 +58,66 @@ def _mascaras(img: np.ndarray, roi: np.ndarray):
     return pintura, blanco, amarillo
 
 
-def _roi(h: int, w: int) -> np.ndarray:
+def _quitar_manchas(pintura: np.ndarray, *otras: np.ndarray, area_roi: int) -> None:
+    """Borra las manchas grandes y nada alargadas (cielo, pared, acera al sol).
+
+    Una línea pintada, aunque sea continua, es larga y estrecha: su rectángulo
+    mínimo es al menos 4 veces más largo que ancho. Si el horizonte cae más bajo
+    de lo previsto, el cielo entra en la zona de la calzada y sale como "pintura".
+    """
+    contornos, _ = cv2.findContours(pintura, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    for c in contornos:
+        if cv2.contourArea(c) < 0.004 * area_roi:
+            continue
+        (_, _), (rw, rh), _ = cv2.minAreaRect(c)
+        if max(rw, rh) / max(1.0, min(rw, rh)) < 4:
+            for m in (pintura, *otras):
+                cv2.drawContours(m, [c], -1, 0, -1)
+
+
+def _mejor_recta(s: list, w: int, y_ref: int) -> tuple[float, float, int]:
+    """RANSAC sobre los segmentos de un lado: devuelve (a, b, y más alta) de x = a*y + b."""
+    segs = np.array(s, float)
+    largos = np.hypot(segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1])
+    tol = max(4.0, w * 0.012)
+    candidatos = []
+    for x1, y1, x2, y2 in segs:
+        a = (x2 - x1) / (y2 - y1)
+        b = x1 - a * y1
+        dentro = ((np.abs(segs[:, 0] - (a * segs[:, 1] + b)) < tol) &
+                  (np.abs(segs[:, 2] - (a * segs[:, 3] + b)) < tol))
+        candidatos.append((largos[dentro].sum(), a, b, dentro))
+    mejor = max(c[0] for c in candidatos)
+    buenas = [c for c in candidatos if c[0] >= 0.5 * mejor]
+    _, a, b, dentro = min(buenas, key=lambda c: abs(c[1] * y_ref + c[2] - w / 2))
+    elegidos = segs[dentro]
+    ys = elegidos[:, [1, 3]].ravel()
+    xs = elegidos[:, [0, 2]].ravel()
+    a, b = np.polyfit(ys, xs, 1, w=np.repeat(largos[dentro], 2))
+    return float(a), float(b), int(ys.min())
+
+
+def _roi(h: int, w: int, y_inf: float = ROI_Y_INF) -> np.ndarray:
     roi = np.zeros((h, w), np.uint8)
-    poly = np.array([[(0, int(h * ROI_Y_INF)), (w, int(h * ROI_Y_INF)),
+    poly = np.array([[(0, int(h * y_inf)), (w, int(h * y_inf)),
                       (int(w * ROI_X_SUP[1]), int(h * ROI_Y_SUP)),
                       (int(w * ROI_X_SUP[0]), int(h * ROI_Y_SUP))]], np.int32)
     cv2.fillPoly(roi, poly, 255)
     return roi
 
 
-def detectar_lineas(img: np.ndarray) -> list[Linea]:
+def detectar_lineas(img: np.ndarray, y_inf: float | None = None) -> list[Linea]:
+    """`y_inf`: hasta dónde llega la calzada (fracción de la altura). Por defecto
+    ROI_Y_INF; en vídeo lo calcula DetectorCapo para no confundir el salpicadero."""
     h, w = img.shape[:2]
-    roi = _roi(h, w)
+    y_inf = ROI_Y_INF if y_inf is None else min(y_inf, ROI_Y_INF)
+    if y_inf - ROI_Y_SUP < 0.12:                # casi no queda calzada visible
+        return []
+    roi = _roi(h, w, y_inf)
     pintura, blanco, amarillo = _mascaras(img, roi)
+    if np.count_nonzero(pintura) > MAX_PINTURA * np.count_nonzero(roi):
+        return []
+    _quitar_manchas(pintura, blanco, amarillo, area_roi=np.count_nonzero(roi))
     bordes = cv2.Canny(pintura, 50, 150)
     segs = cv2.HoughLinesP(bordes, 1, np.pi / 180, threshold=15,
                            minLineLength=max(10, h // 60), maxLineGap=max(5, h // 120))
@@ -75,7 +127,7 @@ def detectar_lineas(img: np.ndarray) -> list[Linea]:
     lados: dict[str, list] = {"izquierda": [], "derecha": []}
     # reshape: la forma de la salida varía entre versiones de OpenCV
     for x1, y1, x2, y2 in segs.reshape(-1, 4).astype(int).tolist():
-        if x2 == x1:
+        if x2 == x1 or y2 == y1:
             continue
         pendiente = (y2 - y1) / (x2 - x1)
         if abs(pendiente) < 0.3:            # casi horizontal: pasos de cebra, sombras...
@@ -86,17 +138,16 @@ def detectar_lineas(img: np.ndarray) -> list[Linea]:
         elif pendiente > 0 and xm > w * 0.45:
             lados["derecha"].append((x1, y1, x2, y2))
 
-    y_inf, y_sup = int(h * ROI_Y_INF) - 1, int(h * ROI_Y_SUP)
+    y_inf, y_sup = int(h * y_inf) - 1, int(h * ROI_Y_SUP)
     lineas = []
     for lado, s in lados.items():
         if not s:
             continue
-        # Ajuste x = a*y + b ponderado por la longitud de cada segmento
-        ys = np.array([[a[1], a[3]] for a in s], float).ravel()
-        xs = np.array([[a[0], a[2]] for a in s], float).ravel()
-        pesos = np.repeat([np.hypot(a[2] - a[0], a[3] - a[1]) for a in s], 2)
-        a, b = np.polyfit(ys, xs, 1, w=pesos)
-        lineas.append(_clasificar(lado, a, b, y_inf, y_sup, pintura, blanco, amarillo, w))
+        a, b, y_top = _mejor_recta(s, w, y_inf)
+        # Se mide solo hasta donde llega la línea (no se prolonga hacia el cielo)
+        if (y_inf - max(y_top, y_sup)) < 0.25 * (y_inf - y_sup):
+            continue                            # demasiado corta para decidir
+        lineas.append(_clasificar(lado, a, b, y_inf, max(y_top, y_sup), pintura, blanco, amarillo, w))
     return lineas
 
 
@@ -149,25 +200,72 @@ def _trozos(v: np.ndarray, min_len: int) -> list[tuple[int, int]]:
     return trozos
 
 
+class DetectorCapo:
+    """Para vídeo: encuentra el capó o el salpicadero que tapan la parte baja.
+
+    La carretera cambia de un frame a otro y el salpicadero no. Se guardan los
+    frames en miniatura y se busca, desde abajo, el bloque de filas casi
+    quietas. Sin esto, el borde del salpicadero o el limpiaparabrisas pueden
+    parecer una línea de la calzada.
+    """
+
+    def __init__(self, max_frames: int = 60, min_frames: int = 5):
+        self.frames: deque = deque(maxlen=max_frames)
+        self.min_frames = min_frames
+
+    def actualizar(self, frame: np.ndarray) -> float | None:
+        """Devuelve dónde empieza el capó (fracción de la altura) o None si aún no se sabe."""
+        gris = cv2.cvtColor(cv2.resize(frame, (96, 54), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        self.frames.append(gris.astype(np.float32))
+        if len(self.frames) < self.min_frames:
+            return None
+        quieto = np.stack(self.frames).std(axis=0) < 6.0      # píxel que casi no cambia
+        filas = quieto.mean(axis=1)                            # fracción de píxeles quietos por fila
+        h = len(filas)
+        y = h
+        while y > h // 2 and filas[y - 1] > 0.6:               # subir mientras las filas estén quietas
+            y -= 1
+        return None if y == h else (y - 1) / h                 # una fila de margen
+
+
 class SuavizadorLineas:
     """Para vídeo: voto por mayoría de los últimos N frames por cada lado.
-    Una discontinua 'parpadea' entre frames; esto evita respuestas inestables."""
+    Una discontinua 'parpadea' entre frames; esto evita respuestas inestables.
 
-    def __init__(self, n: int = 8):
+    Para la respuesta final se mira TODO el vídeo y se exige fiabilidad: que la
+    línea se haya clasificado en bastantes frames (`min_vista`) y que esos
+    frames estén de acuerdo (`min_acuerdo`). Si no, el tipo es «desconocida» y
+    el asistente dice que no la distingue bien en lugar de arriesgarse."""
+
+    def __init__(self, n: int = 8, min_vista: float = 0.5, min_acuerdo: float = 0.75):
         self.hist = {"izquierda": deque(maxlen=n), "derecha": deque(maxlen=n)}
+        self.votos = {"izquierda": Counter(), "derecha": Counter()}
+        self.frames = 0
+        self.min_vista, self.min_acuerdo = min_vista, min_acuerdo
 
     def actualizar(self, lineas: list[Linea]) -> list[Linea]:
+        self.frames += 1
         for l in lineas:
             if l.tipo != "desconocida":
                 self.hist[l.lado].append(l.tipo)
+                self.votos[l.lado][l.tipo] += 1
         for l in lineas:
             if self.hist[l.lado]:
                 l.tipo = Counter(self.hist[l.lado]).most_common(1)[0][0]
         return lineas
 
+    def fiabilidad(self, lado: str) -> tuple[str, float, float]:
+        """(tipo mayoritario, fracción de frames en que se clasificó, acuerdo entre ellos)."""
+        votos = self.votos[lado]
+        n = sum(votos.values())
+        if not n:
+            return "desconocida", 0.0, 0.0
+        tipo, k = votos.most_common(1)[0]
+        return tipo, n / max(self.frames, 1), k / n
+
     def tipo(self, lado: str) -> str:
-        h = self.hist[lado]
-        return Counter(h).most_common(1)[0][0] if h else "desconocida"
+        tipo, vista, acuerdo = self.fiabilidad(lado)
+        return tipo if vista >= self.min_vista and acuerdo >= self.min_acuerdo else "desconocida"
 
 
 def dibujar_lineas(img: np.ndarray, lineas: list[Linea]) -> np.ndarray:

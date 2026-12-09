@@ -11,7 +11,7 @@ from ..intencion import Intencion
 
 
 PLURAL = {"coche": "coches", "camión": "camiones", "autobús": "autobuses",
-          "moto": "motos", "bicicleta": "bicicletas"}
+          "moto": "motos", "bicicleta": "bicicletas", "peatón": "peatones"}
 FEMENINO = {"moto", "bicicleta"}
 
 
@@ -31,6 +31,15 @@ def _lista(items: list[str]) -> str:
     if len(items) <= 1:
         return "".join(items)
     return ", ".join(items[:-1]) + " y " + items[-1]
+
+
+def _conteo(vehiculos) -> str:
+    """'un coche, 2 motos y un peatón'."""
+    conteo: dict[str, int] = {}
+    for v in vehiculos:
+        conteo[v.nombre] = conteo.get(v.nombre, 0) + 1
+    return _lista([_un(nombre) if n == 1 else f"{n} {PLURAL.get(nombre, nombre)}"
+                   for nombre, n in conteo.items()])
 
 
 def _unicas(senales):
@@ -65,8 +74,8 @@ def responder_senales(intencion: Intencion, senales, lineas) -> str:
             fin = " Además, ha terminado la prohibición de adelantar." if any(s.senal.adelantar for s in senales) else ""
             return ("La línea de la izquierda es discontinua, así que está permitido adelantar." + fin +
                     " Comprueba antes que no viene nadie y que tienes visibilidad.")
-        return ("No veo bien la línea de la izquierda ni señales que lo prohíban. "
-                "No puedo asegurarte si se puede adelantar, compruébalo tú.")
+        return ("No distingo la línea de la izquierda con suficiente fiabilidad para valorar si puedes "
+                "adelantar, y no veo señales que lo prohíban. Compruébalo tú antes de hacerlo.")
 
     if intencion == Intencion.APARCAR:
         no = [s for s in senales if s.senal.aparcar is False]
@@ -138,15 +147,63 @@ def responder_vehiculos(intencion: Intencion, vehiculos, ancho_img: int, cerca_m
         cercano = "más cercana" if ref.nombre in FEMENINO else "más cercano"
         txt = f"{_el(ref.nombre).capitalize()} {cercano} {ref.lado(ancho_img)} está a unos {ref.distancia_m:.0f} metros."
         if cerca:
-            txt += f" Hay {len(cerca)} vehículo{'s' if len(cerca) > 1 else ''} a menos de {cerca_m:.0f} metros."
+            txt += f" A menos de {cerca_m:.0f} metros hay {_conteo(cerca)}."
         return txt + aviso
 
     # RESALTAR
-    conteo: dict[str, int] = {}
-    for v in vehiculos:
-        conteo[v.nombre] = conteo.get(v.nombre, 0) + 1
-    partes = [_un(nombre) if n == 1 else f"{n} {PLURAL.get(nombre, nombre)}"
-              for nombre, n in conteo.items()]
-    txt = (f"He resaltado {_lista(partes)}. Lo más cercano es {_un(mas_cercano.nombre)} "
+    txt = (f"He resaltado {_conteo(vehiculos)}. Lo más cercano es {_un(mas_cercano.nombre)} "
            f"{mas_cercano.lado(ancho_img)}, a unos {mas_cercano.distancia_m:.0f} metros.")
     return txt + aviso
+
+
+# ------------------------------------------------------------------------ #
+#  Funcionalidad 3: cualquier objeto y escena
+# ------------------------------------------------------------------------ #
+def _es_femenino(objeto: str) -> bool:
+    """Aproximación por la terminación de la primera palabra ('persona', 'papelera', 'señal')."""
+    p = objeto.split()[0].lower() if objeto else ""
+    if p in {"señal", "señales", "mano", "manos", "moto", "motos", "foto", "fotos"}:
+        return True
+    return p.endswith(("a", "as", "ión", "iones", "dad", "dades")) and p not in {"día", "días", "mapa", "mapas"}
+
+
+def responder_general(intencion: Intencion, objeto: str, dets, ancho_img: int) -> str:
+    fem = _es_femenino(objeto)
+    if intencion == Intencion.CONTAR:
+        if not dets:
+            return f"No veo {'ninguna' if fem else 'ninguno'}."
+        if len(dets) == 1:
+            return f"Cuento {'una' if fem else 'uno'}: {dets[0].lado(ancho_img)}. {'La' if fem else 'Lo'} he marcado."
+        return f"Cuento {len(dets)}. {'Las' if fem else 'Los'} he marcado en la imagen."
+
+    # BUSCAR: "Márcame la papelera", "¿Hay algún peatón?", "¿Dónde está la bici?"
+    if not dets:
+        return f"No encuentro «{objeto}» en la imagen."
+    mejor = dets[0]
+    duda = " Aunque no estoy del todo seguro." if mejor.confianza < 0.3 else ""
+    if len(dets) == 1:
+        return f"Sí, {'la' if fem else 'lo'} he marcado: está {mejor.lado(ancho_img)}.{duda}"
+    return (f"Sí, he marcado {len(dets)}. {'La' if fem else 'El'} más {'clara' if fem else 'claro'} está "
+            f"{mejor.lado(ancho_img)}.{duda}")
+
+
+def responder_descripcion(descripcion_es: str) -> str:
+    d = descripcion_es.strip().rstrip(".")
+    if not d:
+        return "No sé describir bien esta imagen."
+    return f"Veo {d[0].lower() + d[1:]}."
+
+
+# ------------------------------------------------------------------------ #
+#  Funcionalidad 4: somnolencia
+# ------------------------------------------------------------------------ #
+def responder_somnolencia(cabezadas: list[float]) -> str:
+    """`cabezadas`: segundos del vídeo en los que se detectó una cabezada."""
+    if not cabezadas:
+        return "No he detectado cabezadas: has mantenido la mirada a la altura de la carretera."
+    if len(cabezadas) == 1:
+        return (f"He detectado una cabezada en el segundo {cabezadas[0]:.0f}. "
+                "Si tienes sueño, para a descansar en cuanto puedas.")
+    seg = _lista([f"{t:.0f}" for t in cabezadas])
+    return (f"He detectado {len(cabezadas)} cabezadas, en los segundos {seg}. "
+            "Es señal de somnolencia: para a descansar en cuanto puedas.")

@@ -5,10 +5,14 @@
 
 Resultado: outputs/evaluacion.csv + resumen por pantalla
 (acierto de intención, acierto de respuesta, WER de Whisper, tiempos).
+
+Una respuesta es correcta si contiene las palabras de `respuesta_contiene` y, si el caso
+tiene `valor_referencia` (recuentos, distancias), si el primer número que dice cae en ese rango.
 """
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -34,6 +38,44 @@ def wer(ref: str, hip: str) -> float:
         for j in range(1, len(h) + 1):
             d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (r[i - 1] != h[j - 1]))
     return d[-1][-1] / max(1, len(r))
+
+
+_NUMEROS = {"un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+            "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10}
+
+
+def numero_respuesta(texto: str) -> float | None:
+    """Primer número de la respuesta, en cifras o en palabras («Cuento 48», «Cuento una: ...»)."""
+    for palabra in normalizar(texto).split():
+        if re.fullmatch(r"\d+(\.\d+)?", palabra):
+            return float(palabra)
+        if palabra in _NUMEROS:
+            return float(_NUMEROS[palabra])
+    return None
+
+
+def en_rango(valor: float | None, referencia: str) -> bool:
+    """`referencia` = "5" (exacto), "4-6" (rango) o "20±4" (tolerancia)."""
+    if valor is None:
+        return False
+    ref = referencia.replace(" ", "").replace(",", ".")
+    if "±" in ref:
+        centro, tol = map(float, ref.split("±"))
+        return centro - tol <= valor <= centro + tol
+    if "-" in ref:
+        lo, hi = map(float, ref.split("-"))
+        return lo <= valor <= hi
+    return valor == float(ref)
+
+
+def respuesta_correcta(respuesta: str, contiene: str, referencia: str) -> bool | None:
+    """Correcta si contiene las palabras esperadas Y, si hay valor de referencia, el número cuadra."""
+    if not contiene and not referencia:
+        return None
+    ok = all(normalizar(k) in normalizar(respuesta) for k in contiene.split("|") if k)
+    if referencia:
+        ok = ok and en_rango(numero_respuesta(respuesta), referencia)
+    return ok
 
 
 def main():
@@ -62,16 +104,20 @@ def main():
             print(f"[{c['id']}] ERROR: {e}")
             continue
         esperado = str(c["respuesta_contiene"]) if pd.notna(c["respuesta_contiene"]) else ""
+        referencia = str(c.get("valor_referencia", "")) if pd.notna(c.get("valor_referencia")) else ""
         fila = {
             "id": c["id"], "tipo": c["tipo"], "pregunta": c["pregunta"], "transcripcion": r.transcripcion,
             "wer": wer(c["pregunta"], r.transcripcion) if audio else None,
             "intencion": r.intencion.intencion.value, "intencion_ok": r.intencion.intencion.value == c["intencion_esperada"],
             "respuesta": r.respuesta,
-            "respuesta_ok": all(normalizar(k) in normalizar(r.respuesta) for k in esperado.split("|") if k) if esperado else None,
+            "valor": numero_respuesta(r.respuesta) if referencia else None,
+            "valor_referencia": referencia or None,
+            "respuesta_ok": respuesta_correcta(r.respuesta, esperado, referencia),
             **{f"t_{k}": round(v, 3) for k, v in tiempos.items()},
         }
         filas.append(fila)
-        print(f"[{c['id']}] {fila['intencion_ok'] and '✓' or '✗'} intención | {r.respuesta}")
+        marca = {True: "✓", False: "✗", None: "·"}[fila["respuesta_ok"]]
+        print(f"[{c['id']}] {fila['intencion_ok'] and '✓' or '✗'} intención | {marca} respuesta | {r.respuesta}")
 
     if not filas:
         print("No se ha evaluado ningún caso: añade imágenes/vídeos en data/ejemplos/.")
@@ -83,7 +129,8 @@ def main():
     print(f"Casos: {len(df)}")
     print(f"Acierto de intención: {df['intencion_ok'].mean():.0%}")
     if df["respuesta_ok"].notna().any():
-        print(f"Acierto de respuesta: {df['respuesta_ok'].dropna().astype(bool).mean():.0%}")
+        ok = df["respuesta_ok"].dropna().astype(bool)
+        print(f"Acierto de respuesta: {ok.mean():.0%} ({ok.sum()} de {len(ok)} casos puntuables)")
     if df["wer"].notna().any():
         print(f"WER medio de Whisper: {df['wer'].dropna().mean():.2%}")
     print(df.filter(like="t_").mean().round(2).to_string())

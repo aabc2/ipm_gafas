@@ -32,6 +32,8 @@ def _gtts(texto: str, ruta: Path) -> Path:
 
 @lru_cache(maxsize=1)
 def _modelo_mms():
+    from .herramientas import preparar_transformers
+    preparar_transformers()
     from transformers import AutoTokenizer, VitsModel
 
     nombre = "facebook/mms-tts-spa"

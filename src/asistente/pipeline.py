@@ -1,37 +1,33 @@
-"""Pipeline principal del asistente (imagen + voz -> imagen anotada + voz).
+"""Pipeline principal del asistente (imagen o vídeo + voz -> anotado + voz).
 
-    audio ──Whisper──> texto ──router──> intención
-                                           │
-              ┌────────────────────────────┴───────────────────────────┐
-     Funcionalidad 1                                         Funcionalidad 2
-  YOLO-World (detectar señales)                       YOLO-seg (vehículos + máscaras)
-  ResNet18-GTSRB / CLIP (clasificar)                  distancia (pinhole / Depth Anything)
-  OpenCV (líneas continua/discontinua)                resaltado (fondo atenuado)
-  base de conocimiento + reglas                       reglas de respuesta
-              └────────────────────────────┬───────────────────────────┘
+    audio ──Whisper──> texto ──router──> intención ──registro──> funcionalidad
+                                                                     │
+                       ┌────────────┬───────────────┬────────────────┴─┐
+                    señales      vehículos       general         somnolencia
+                       └────────────┴───────────────┴──────────────────┘
                               imagen anotada + texto ──TTS──> audio
+
+El pipeline no conoce los detalles de ninguna funcionalidad: las busca en el
+registro (funcionalidades/__init__.py) y les pasa la imagen o el vídeo.
 """
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from functools import cached_property
 from pathlib import Path
 
 import cv2
 import numpy as np
 
 from . import asr, tts
-from .config import CONFIG, DIR_SALIDAS, Config
-from .conocimiento.razonamiento import responder_senales, responder_vehiculos
-from .intencion import Intencion, ResultadoIntencion, detectar_intencion
+from .config import CONFIG, Config
+from .funcionalidades import Registro
+from .intencion import ResultadoIntencion, detectar_intencion
 from .vision import dibujo
-from .vision.lineas import detectar_lineas, dibujar_lineas
-from .vision.senales import DetectorSenales, dibujar_senales
-from .vision.vehiculos import DetectorVehiculos, resaltar
 
 AYUDA = ("No te he entendido. Puedes preguntarme qué significa una señal, si puedes "
-         "adelantar, aparcar o si tienes prioridad, o pedirme que resalte los coches.")
+         "adelantar, aparcar o si tienes prioridad, pedirme que resalte los coches, "
+         "que marque cualquier objeto o que te diga qué veo.")
 
 
 @dataclass
@@ -53,21 +49,14 @@ class Resultado:
         t = " | ".join(f"{k}: {v:.2f}s" for k, v in self.tiempos.items())
         return (f"Transcripción: {self.transcripcion}\n"
                 f"Intención: {self.intencion.intencion.value} ({self.intencion.metodo}) "
-                f"-> funcionalidad {self.intencion.funcionalidad}\n"
+                f"-> funcionalidad: {self.intencion.funcionalidad}\n"
                 f"Respuesta: {self.respuesta}\nTiempos: {t}")
 
 
 class Asistente:
     def __init__(self, cfg: Config = CONFIG):
         self.cfg = cfg
-
-    @cached_property
-    def senales(self) -> DetectorSenales:
-        return DetectorSenales(self.cfg)
-
-    @cached_property
-    def vehiculos(self) -> DetectorVehiculos:
-        return DetectorVehiculos(self.cfg)
+        self.registro = Registro(cfg)
 
     # ------------------------------------------------------------------ #
     def entender(self, audio: str | Path | None = None, texto: str | None = None,
@@ -92,38 +81,30 @@ class Asistente:
         texto, ri = self.entender(audio, texto, tiempos)
 
         t0 = time.perf_counter()
-        detalles: dict = {}
-        if ri.funcionalidad == 1:
-            senales = self.senales.detectar(img)
-            lineas = detectar_lineas(img)
-            respuesta = responder_senales(ri.intencion, senales, lineas)
-            anotada = dibujar_lineas(img, lineas) if ri.intencion in (Intencion.ADELANTAR, Intencion.APARCAR) else img
-            anotada = dibujar_senales(anotada, senales)
-            detalles = {"senales": senales, "lineas": lineas}
-        elif ri.funcionalidad == 2:
-            vehiculos = self.vehiculos.detectar(img)
-            respuesta = responder_vehiculos(ri.intencion, vehiculos, img.shape[1], self.cfg.distancia_cerca_m)
-            anotada = resaltar(img, vehiculos, self.vehiculos)
-            detalles = {"vehiculos": vehiculos}
+        funcionalidad = self.registro.para(ri)
+        if funcionalidad is None:
+            respuesta, anotada, detalles = AYUDA, img.copy(), {}
         else:
-            respuesta, anotada = AYUDA, img.copy()
+            salida = funcionalidad.imagen(img, ri)
+            respuesta, anotada, detalles = salida.respuesta, salida.imagen, salida.detalles
         tiempos["vision+razonamiento"] = time.perf_counter() - t0
 
         anotada = dibujo.banner(anotada, respuesta, color=dibujo.AZUL)
         res = Resultado(texto, ri, respuesta, anotada, tiempos=tiempos, detalles=detalles)
 
         nombre = nombre_salida or f"resultado_{int(time.time())}"
-        DIR_SALIDAS.mkdir(exist_ok=True)
-        res.ruta_imagen = DIR_SALIDAS / f"{nombre}.jpg"
+        self.cfg.dir_salidas.mkdir(parents=True, exist_ok=True)
+        res.ruta_imagen = self.cfg.dir_salidas / f"{nombre}.jpg"
         cv2.imwrite(str(res.ruta_imagen), anotada)
         if hablar:
             t0 = time.perf_counter()
-            res.ruta_audio = tts.sintetizar(respuesta, DIR_SALIDAS / nombre)
+            res.ruta_audio = tts.sintetizar(respuesta, self.cfg.dir_salidas / nombre)
             tiempos["tts"] = time.perf_counter() - t0
         return res
 
     def procesar_video(self, video: str | Path, audio: str | Path | None = None,
-                       texto: str | None = None, nombre_salida: str | None = None):
+                       texto: str | None = None, nombre_salida: str | None = None,
+                       hablar: bool = True):
         from .video import procesar_video
 
-        return procesar_video(self, video, audio, texto, nombre_salida)
+        return procesar_video(self, video, audio, texto, nombre_salida, hablar)
