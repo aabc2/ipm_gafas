@@ -21,3 +21,8 @@ c19,imagen,imagenes/no_aparcar_descolorida.jpg,¿Puedo aparcar aquí?,puedo_apar
 c20,imagen,imagenes/trafico_ciudad.jpg,Dime cuántos coches hay,contar_objetos,cuento,4-6,Recuento exacto: 5 coches (sin contar el autobús ni el camión)
 c21,imagen,imagenes/parque.jpg,¿Puedes contar las personas?,contar_objetos,cuento,1,Reformulación de la demo; recuento exacto: 1 persona
 c22,imagen,imagenes/paso_peatones.jpg,¿Ves una bicicleta?,buscar_objeto,sí,,Reformulación de la demo: hay un ciclista a la derecha
+c23,imagen,imagenes/trafico_ciudad.jpg,¿Voy a chocar con algo?,riesgo_colision,cuidado,,F2: obstáculo en el pasillo encontrado por profundidad (autobús a pocos metros)
+c24,video,videos/coche_acercandose.mp4,¿Hay riesgo de choque?,riesgo_colision,hay riesgo,,F2: tiempo hasta el choque con el autobús que viene de frente al final del vídeo
+c25,imagen,imagenes/linea_discontinua.jpg,¿Hay algún obstáculo?,riesgo_colision,despejado,,F2: carretera vacía
+c26,imagen,imagenes/autopista_noche.jpg,¿Es de día o de noche?,pregunta_libre,noche,,F3: pregunta libre con BLIP-VQA
+c27,imagen,imagenes/parque.jpg,¿Qué tiempo hace?,pregunta_libre,soleado,,F3: pregunta libre con BLIP-VQA

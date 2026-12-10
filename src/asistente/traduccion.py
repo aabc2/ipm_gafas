@@ -1,6 +1,6 @@
 """Traducción español <-> inglés.
 
-Los detectores de vocabulario abierto (YOLO-World) y los modelos que
+Los modelos de la funcionalidad 3 (Grounding DINO, BLIP-VQA) y los que
 describen imágenes trabajan en inglés, pero el usuario habla en español.
 
 - es -> en: primero un diccionario con los objetos más habituales (rápido,

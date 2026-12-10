@@ -3,6 +3,19 @@ import pytest
 from asistente.intencion import Intencion, detectar_intencion, extraer_objeto
 
 CASOS = [
+    # F2: riesgo de colisión
+    ("¿Voy a chocar?", Intencion.RIESGO),
+    ("¿Hay algo delante?", Intencion.RIESGO),
+    ("¿Puedo frenar a tiempo?", Intencion.RIESGO),
+    ("¿Hay un obstáculo en la carretera?", Intencion.RIESGO),
+    # F3: preguntas libres
+    ("¿De qué color es el coche?", Intencion.PREGUNTA),
+    ("¿Es de día o de noche?", Intencion.PREGUNTA),
+    ("¿Está lloviendo?", Intencion.PREGUNTA),
+    ("¿Quién va en la moto?", Intencion.PREGUNTA),
+    ("¿Cuántas ventanas tiene el edificio grande?", Intencion.CONTAR),
+    # F1: semáforos
+    ("¿El semáforo está en verde?", Intencion.PASAR),
     ("¿Qué significa esa señal?", Intencion.SIGNIFICADO),
     ("Explícame la señal de la derecha", Intencion.SIGNIFICADO),
     ("¿Hay una señal de stop cerca?", Intencion.SIGNIFICADO),     # "cerca" sin vehículos no es distancia

@@ -106,14 +106,24 @@ def _roi(h: int, w: int, y_inf: float = ROI_Y_INF) -> np.ndarray:
     return roi
 
 
-def detectar_lineas(img: np.ndarray, y_inf: float | None = None) -> list[Linea]:
+def detectar_lineas(img: np.ndarray, y_inf: float | None = None,
+                    calzada: np.ndarray | None = None) -> list[Linea]:
     """`y_inf`: hasta dónde llega la calzada (fracción de la altura). Por defecto
-    ROI_Y_INF; en vídeo lo calcula DetectorCapo para no confundir el salpicadero."""
+    ROI_Y_INF; en vídeo lo calcula DetectorCapo para no confundir el salpicadero.
+    `calzada`: máscara bool (H, W) de la carretera segmentada con SegFormer
+    (vision/carretera.py). Si se da, la pintura solo se busca sobre la calzada
+    real y no sobre el salpicadero, el volante o un reflejo del sol."""
     h, w = img.shape[:2]
     y_inf = ROI_Y_INF if y_inf is None else min(y_inf, ROI_Y_INF)
     if y_inf - ROI_Y_SUP < 0.12:                # casi no queda calzada visible
         return []
     roi = _roi(h, w, y_inf)
+    if calzada is not None:
+        if np.count_nonzero(calzada) < 0.02 * h * w:     # casi no se ve carretera
+            return []
+        # se dilata: la pintura del borde a veces queda fuera de la clase "road"
+        calzada = cv2.dilate(calzada.astype(np.uint8) * 255, np.ones((15, 15), np.uint8))
+        roi = cv2.bitwise_and(roi, calzada)
     pintura, blanco, amarillo = _mascaras(img, roi)
     if np.count_nonzero(pintura) > MAX_PINTURA * np.count_nonzero(roi):
         return []
@@ -144,18 +154,26 @@ def detectar_lineas(img: np.ndarray, y_inf: float | None = None) -> list[Linea]:
         if not s:
             continue
         a, b, y_top = _mejor_recta(s, w, y_inf)
+        # La recta tiene que inclinarse hacia su lado (izquierda: x crece al subir).
+        # Si no, eran trozos sueltos (bordes de coches, sombras) y no una línea.
+        if (lado == "izquierda" and a >= 0) or (lado == "derecha" and a <= 0):
+            continue
         # Se mide solo hasta donde llega la línea (no se prolonga hacia el cielo)
         if (y_inf - max(y_top, y_sup)) < 0.25 * (y_inf - y_sup):
             continue                            # demasiado corta para decidir
-        lineas.append(_clasificar(lado, a, b, y_inf, max(y_top, y_sup), pintura, blanco, amarillo, w))
+        lineas.append(_clasificar(lado, a, b, y_inf, max(y_top, y_sup), pintura, blanco, amarillo, w, calzada))
     return lineas
 
 
-def _clasificar(lado, a, b, y_inf, y_sup, pintura, blanco, amarillo, w) -> Linea:
+def _clasificar(lado, a, b, y_inf, y_sup, pintura, blanco, amarillo, w, calzada=None) -> Linea:
     ys = np.arange(y_inf, y_sup, -1)
     xs = (a * ys + b).astype(int)
     dentro = (xs >= 0) & (xs < w)
     ys, xs = ys[dentro], xs[dentro]
+    if calzada is not None:
+        # solo se mide la recta donde pasa por la calzada (no por un coche que la tapa)
+        en_calzada = calzada[ys, xs] > 0
+        ys, xs = ys[en_calzada], xs[en_calzada]
     if len(ys) < 10:
         return Linea(lado, "desconocida", "blanca", 0.0, 0, (0, 0), (0, 0))
 

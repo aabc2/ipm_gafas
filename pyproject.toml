@@ -14,7 +14,8 @@ dependencies = [
     "lap",                  # lo necesita el tracking de ultralytics (no se autoinstala con uv)
     "clip @ git+https://github.com/ultralytics/CLIP.git",  # lo necesita YOLO-World
     "openai-whisper",       # voz -> texto
-    "transformers>=4.45",   # CLIP (señales extra), Depth Anything, MMS-TTS, zero-shot, BLIP, MarianMT
+    "transformers>=4.45",   # CLIP, SegFormer, Depth Anything, Grounding DINO, BLIP, BLIP-VQA, MarianMT, MMS-TTS
+    "easyocr",              # F1: número de los límites de velocidad (en Windows con conda: pip install easyocr --no-deps)
     "sentencepiece",        # lo necesita el tokenizador de MarianMT (traducción es <-> en)
     "accelerate",
     # Audio

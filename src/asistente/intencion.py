@@ -26,13 +26,15 @@ class Intencion(str, Enum):
     PRIORIDAD = "tengo_prioridad"
     PASAR = "puedo_pasar"
     VELOCIDAD = "velocidad_maxima"
-    # Funcionalidad 2: vehículos y peatones
+    # Funcionalidad 2: riesgo de colisión (profundidad y movimiento)
+    RIESGO = "riesgo_colision"
     RESALTAR = "resaltar_vehiculos"
     DISTANCIA = "distancia_vehiculos"
     # Funcionalidad 3: cualquier objeto y escena (generalización)
     BUSCAR = "buscar_objeto"
     CONTAR = "contar_objetos"
     DESCRIBIR = "describir_escena"
+    PREGUNTA = "pregunta_libre"
     # Funcionalidad 4: somnolencia (solo vídeo)
     SOMNOLENCIA = "vigilar_somnolencia"
     DESCONOCIDA = "desconocida"
@@ -42,8 +44,9 @@ class Intencion(str, Enum):
 FUNCIONALIDAD = {
     Intencion.SIGNIFICADO: "senales", Intencion.APARCAR: "senales", Intencion.ADELANTAR: "senales",
     Intencion.PRIORIDAD: "senales", Intencion.PASAR: "senales", Intencion.VELOCIDAD: "senales",
-    Intencion.RESALTAR: "vehiculos", Intencion.DISTANCIA: "vehiculos",
+    Intencion.RIESGO: "riesgo", Intencion.RESALTAR: "riesgo", Intencion.DISTANCIA: "riesgo",
     Intencion.BUSCAR: "general", Intencion.CONTAR: "general", Intencion.DESCRIBIR: "general",
+    Intencion.PREGUNTA: "general",
     Intencion.SOMNOLENCIA: "somnolencia",
 }
 
@@ -54,6 +57,9 @@ _VIA = r"(coche|vehiculo|camion|moto|bici|autobus|peaton|persona|alguien|nadie|g
 # conducción van antes que las generales (BUSCAR / CONTAR).
 REGLAS: list[tuple[Intencion, str]] = [
     (Intencion.SOMNOLENCIA, r"\b(dorm|durm|duerm|sueno|somnolen|cabezada|cabecea|cansad)\w*"),
+    (Intencion.RIESGO, r"\b(chocar|choco|choque|chocamos|colision|atropell|estrell)\w*"
+                       r"|frenar a tiempo|\bobstaculo|\bhay algo (delante|en medio|en el camino)"
+                       r"|tengo (espacio|sitio|hueco) (delante|para frenar)|\bes seguro (seguir|avanzar)|\bpeligro\b"),
     (Intencion.DESCRIBIR, r"\bque (ves|hay delante|tengo delante|hay alrededor|esta pasando)\b|\bdescrib\w*"
                           r"|\bque hay en (la |esta )?(imagen|escena|foto)"),
     # "cerca"/"lejos" solo cuenta como distancia si se habla de vehículos o personas
@@ -67,7 +73,7 @@ REGLAS: list[tuple[Intencion, str]] = [
                           r"|\blinea\b.*\b(continua|discontinua)\b|\b(continua|discontinua)\b.*\blinea\b"),
     (Intencion.PRIORIDAD, r"\bprioridad|preferencia|ceder el paso|ceda|quien pasa (primero|antes)|tengo que parar"),
     (Intencion.VELOCIDAD, r"\bvelocidad|a cuanto puedo ir|\blimite\b|km\s*/?\s*h|kilometros por hora|que rapido"),
-    (Intencion.PASAR, r"\b(puedo|se puede) (pasar|entrar|girar|torcer|seguir|ir recto|meterme)|direccion prohibida|sentido"),
+    (Intencion.PASAR, r"\b(puedo|se puede) (pasar|entrar|girar|torcer|seguir|ir recto|meterme)|direccion prohibida|sentido|\bsemaforo (esta|en)\b"),
     # «Cuenta los coches», «¿Puedes contar las personas?» (pero no «cuéntame qué significa...»)
     (Intencion.CONTAR, r"\bcuant[oa]s\b|\b(cuenta|cuentame|contar|contad|contadme)\s+(los|las|todos|todas|cuant\w*)\b"),
     (Intencion.SIGNIFICADO, r"\bsenal|significa|que indica|que quiere decir|que pone|explica"),
@@ -76,6 +82,18 @@ REGLAS: list[tuple[Intencion, str]] = [
                        r"|\b(ves|veis|ver|detectas|distingues) (algun|alguna|algunos|algunas|un|una|unos|unas|el|la|los|las)\b"),
     (Intencion.RESALTAR, r"\b(coche|coches|vehiculo|vehiculos|camion|moto|trafico)\b"),
 ]
+# Preguntas abiertas sobre la escena: las responde BLIP-VQA (funcionalidad 3).
+# Van antes que CONTAR, SIGNIFICADO, BUSCAR y la última de RESALTAR para que
+# «¿De qué color es el coche?» no se tome como «resalta los coches».
+_REGLA_PREGUNTA = (Intencion.PREGUNTA,
+                   r"\b(de )?que color\b|\bes de (dia|noche)\b|\b(llueve|lloviendo|nieva|nevando|niebla)\b"
+                   r"|\bque tiempo hace\b|\bque (tipo|clase|marca) de\b|\bque es (eso|esto|aquello)\b"
+                   r"|\bque (lleva|llevan|hace|hacen|estan haciendo|esta haciendo)\b|\bcual es\b|\bquien (va|hay|esta|conduce|lleva)\b"
+                   r"|\b(esta|estan) (abiert|cerrad|encendid|apagad|vaci|llen|mojad|sec)\w*")
+REGLAS.insert(next(i for i, (it, _) in enumerate(REGLAS) if it == Intencion.CONTAR), _REGLA_PREGUNTA)
+
+# Si ninguna regla encaja pero es una pregunta («¿...?»), se trata como pregunta libre.
+_ES_PREGUNTA = r"^\s*¿|\?\s*$"
 
 DESCRIPCIONES_ZS = {
     Intencion.SIGNIFICADO: "preguntar qué significa una señal de tráfico",
@@ -86,7 +104,9 @@ DESCRIPCIONES_ZS = {
     Intencion.VELOCIDAD: "preguntar la velocidad máxima permitida",
     Intencion.RESALTAR: "pedir que se resalten los coches",
     Intencion.DISTANCIA: "preguntar a qué distancia están los coches",
+    Intencion.RIESGO: "preguntar si va a chocar o si hay un obstáculo delante",
     Intencion.DESCRIBIR: "pedir que se describa lo que se ve",
+    Intencion.PREGUNTA: "hacer una pregunta concreta sobre la imagen, como el color o el tiempo",
     Intencion.SOMNOLENCIA: "pedir que vigile si se queda dormido al volante",
 }
 
@@ -97,6 +117,7 @@ class ResultadoIntencion:
     metodo: str          # "reglas", "zero-shot" o "ninguno"
     confianza: float
     objeto: str | None = None   # BUSCAR / CONTAR: de qué objeto se habla ("papelera")
+    texto: str = ""             # la frase original (la pregunta libre se le pasa tal cual a VQA)
 
     @property
     def funcionalidad(self) -> str | None:
@@ -111,6 +132,12 @@ def normalizar(texto: str) -> str:
 
 
 def detectar_intencion(texto: str) -> ResultadoIntencion:
+    r = _detectar(texto)
+    r.texto = texto
+    return r
+
+
+def _detectar(texto: str) -> ResultadoIntencion:
     t = normalizar(texto)
     for intencion, patron in REGLAS:
         if re.search(patron, t):
@@ -119,7 +146,11 @@ def detectar_intencion(texto: str) -> ResultadoIntencion:
                 continue    # "¿Hay...?" sin objeto: que lo intente otra regla
             return ResultadoIntencion(intencion, "reglas", 1.0, objeto)
     if CONFIG.usar_zero_shot:
-        return _zero_shot(texto)
+        r = _zero_shot(texto)
+        if r.intencion != Intencion.DESCONOCIDA:
+            return r
+    if re.search(_ES_PREGUNTA, texto) and len(t.split()) >= 2:
+        return ResultadoIntencion(Intencion.PREGUNTA, "reglas", 0.5)
     return ResultadoIntencion(Intencion.DESCONOCIDA, "ninguno", 0.0)
 
 

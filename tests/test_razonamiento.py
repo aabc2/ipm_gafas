@@ -104,3 +104,43 @@ def test_limpiar_coletillas_de_blip():
 def test_adelantar_sin_linea_fiable_lo_dice():
     r = responder_senales(Intencion.ADELANTAR, [], [linea("izquierda", "desconocida")])
     assert "fiabilidad" in r and "permitido" not in r
+
+
+def test_panel_rechazado_se_menciona():
+    r = responder_senales(Intencion.SIGNIFICADO, [], [], otros=["un panel luminoso de información"])
+    assert "panel luminoso" in r
+
+
+def test_semaforo_rojo_y_verde():
+    from asistente.conocimiento.senales import SEMAFORO
+    r = responder_senales(Intencion.PRIORIDAD, [S("semaforo:rojo", SEMAFORO["rojo"])], [])
+    assert "rojo" in r and r.startswith("No tienes prioridad")
+    r = responder_senales(Intencion.PASAR, [S("semaforo:verde", SEMAFORO["verde"])], [])
+    assert "verde" in r
+
+
+def test_velocidad_leida_por_ocr():
+    from asistente.conocimiento.senales import velocidad
+    r = responder_senales(Intencion.VELOCIDAD, [S("vel:40", velocidad(40))], [])
+    assert "40 kilómetros" in r
+
+
+def test_riesgo():
+    from asistente.config import Config
+    from asistente.conocimiento.razonamiento import responder_riesgo
+
+    class O:
+        def __init__(self, n, d):
+            self.nombre, self.distancia_m = n, d
+    cfg = Config()
+    assert "despejado" in responder_riesgo([], None, cfg)
+    assert responder_riesgo([O("un coche", 6)], None, cfg).startswith("Cuidado")
+    assert "no hay riesgo inmediato" in responder_riesgo([O("un camión", 18)], None, cfg)
+    assert "1,5 segundos" in responder_riesgo([O("un coche", 6)], 1.5, cfg, video=True)
+
+
+def test_pregunta_libre():
+    from asistente.conocimiento.razonamiento import responder_pregunta
+    assert responder_pregunta("yes", "sí") == "Sí."
+    assert responder_pregunta("no", "no") == "No."
+    assert responder_pregunta("red", "rojo") == "Por lo que veo: rojo."

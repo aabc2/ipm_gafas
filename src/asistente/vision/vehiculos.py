@@ -82,9 +82,11 @@ class DetectorVehiculos:
             del self.__dict__["yolo"]
 
     # ------------------------------------------------------------------ #
-    def detectar(self, img: np.ndarray, track: bool = False, t: float | None = None) -> list[Vehiculo]:
+    def detectar(self, img: np.ndarray, track: bool = False, t: float | None = None,
+                 prof: np.ndarray | None = None) -> list[Vehiculo]:
         """Detecta vehículos. Con track=True (vídeo) mantiene IDs entre frames
-        con ByteTrack y calcula si cada vehículo se acerca (t = segundo del frame)."""
+        con ByteTrack y calcula si cada vehículo se acerca (t = segundo del frame).
+        `prof`: mapa de profundidad ya calculado; si se da, la distancia sale de él."""
         kwargs = dict(classes=list(VEHICULOS_COCO), conf=self.cfg.conf_vehiculos,
                       device=self.cfg.device, verbose=False, retina_masks=True)
         if track:
@@ -107,7 +109,7 @@ class DetectorVehiculos:
             vehiculos.append(Vehiculo(cls, VEHICULOS_COCO[cls][0], float(conf),
                                       tuple(map(float, caja)), m, id_track=id_))
 
-        self._calcular_distancias(img, vehiculos)
+        self._calcular_distancias(img, vehiculos, prof)
         if track and t is not None:
             self._calcular_acercamiento(vehiculos, t)
         return vehiculos
@@ -117,15 +119,17 @@ class DetectorVehiculos:
         """Focal en píxeles a partir del campo de visión horizontal."""
         return (ancho_img / 2) / math.tan(math.radians(self.cfg.fov_horizontal_grados) / 2)
 
-    def _calcular_distancias(self, img: np.ndarray, vehiculos: list[Vehiculo]) -> None:
+    def _calcular_distancias(self, img: np.ndarray, vehiculos: list[Vehiculo],
+                             prof: np.ndarray | None = None) -> None:
         if not vehiculos:
             return
-        if self.cfg.metodo_distancia == "depth":
-            from PIL import Image
+        if prof is not None or self.cfg.metodo_distancia == "depth":
+            if prof is None:
+                from PIL import Image
 
-            out = self.depth(Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
-            prof = out["predicted_depth"].squeeze().cpu().numpy()
-            prof = cv2.resize(prof, (img.shape[1], img.shape[0]))
+                out = self.depth(Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
+                prof = out["predicted_depth"].squeeze().cpu().numpy()
+                prof = cv2.resize(prof, (img.shape[1], img.shape[0]))
             for v in vehiculos:
                 if v.mascara is not None and v.mascara.any():
                     v.distancia_m = float(np.median(prof[v.mascara]))

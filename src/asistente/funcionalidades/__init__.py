@@ -19,7 +19,7 @@ from .base import Aviso, Funcionalidad, ProcesadorVideo, Salida
 # clave -> "módulo:Clase" (relativo a este paquete)
 FUNCIONALIDADES: dict[str, str] = {
     "senales": "senales:FuncionalidadSenales",
-    "vehiculos": "vehiculos:FuncionalidadVehiculos",
+    "riesgo": "riesgo:FuncionalidadRiesgo",
     "general": "general:FuncionalidadGeneral",
     "somnolencia": "somnolencia:FuncionalidadSomnolencia",
 }

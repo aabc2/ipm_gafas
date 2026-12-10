@@ -25,15 +25,15 @@ class Senal:
     fin_limitaciones: bool = False
 
 
-def _vel(v: int) -> Senal:
+def velocidad(v: int) -> Senal:
     return Senal(f"Velocidad máxima {v} (R-301)",
                  f"No puedes circular a más de {v} kilómetros por hora.", velocidad_max=v)
 
 
 GTSRB: dict[int, Senal] = {
-    0: _vel(20), 1: _vel(30), 2: _vel(50), 3: _vel(60), 4: _vel(70), 5: _vel(80),
+    0: velocidad(20), 1: velocidad(30), 2: velocidad(50), 3: velocidad(60), 4: velocidad(70), 5: velocidad(80),
     6: Senal("Fin de velocidad máxima 80 (R-501)", "Termina la limitación de 80 kilómetros por hora.", fin_limitaciones=True),
-    7: _vel(100), 8: _vel(120),
+    7: velocidad(100), 8: velocidad(120),
     9: Senal("Adelantamiento prohibido (R-305)", "Está prohibido adelantar a otros vehículos de motor.", adelantar=False),
     10: Senal("Adelantamiento prohibido para camiones (R-306)", "Los camiones de más de 3,5 toneladas no pueden adelantar. Un turismo sí puede."),
     11: Senal("Intersección con prioridad (P-1)", "En la próxima intersección tienes prioridad sobre los que se incorporen.", prioridad=True),
@@ -80,11 +80,56 @@ EXTRA: dict[str, tuple[str, Senal]] = {
     "aparcamiento": ("a square blue traffic sign with a white letter P, parking sign",
                      Senal("Estacionamiento (S-17)", "Zona de aparcamiento: puedes aparcar.", aparcar=True, parar=True)),
 }
-# Prompts "negativos" para que CLIP tenga alternativa si no es ninguna extra.
-PROMPTS_OTRAS = [
-    "a red and white triangular warning traffic sign",
-    "a round traffic sign with a red border and a number, speed limit sign",
-    "a red octagonal stop sign",
-    "a round blue traffic sign with a white arrow",
-    "a red circle traffic sign with a white horizontal bar, no entry sign",
-]
+# Límites de velocidad de GTSRB: clase -> km/h. GTSRB NO tiene 10, 40, 90 ni 110,
+# por eso el número se lee con OCR (un 40 se clasificaba como 60).
+CLASES_VELOCIDAD = {0: 20, 1: 30, 2: 50, 3: 60, 4: 70, 5: 80, 7: 100, 8: 120}
+VELOCIDADES_VALIDAS = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120}
+
+# FAMILIAS de señales (forma + color). CLIP dice a qué familia se parece el
+# recorte y se comprueba que coincide con la clase de la ResNet: si la ResNet
+# dice "ciclistas" (triángulo rojo) pero CLIP ve una señal azul redonda, los dos
+# modelos se contradicen y la señal no se da por buena (validación cruzada).
+FAMILIAS = {
+    "advertencia": "a red and white triangular warning traffic sign",
+    "ceda": "an inverted red and white triangle yield sign",
+    "velocidad": "a round white traffic sign with a red border and a black number, speed limit",
+    "prohibicion": "a round white traffic sign with a red border and a black symbol",
+    "entrada_prohibida": "a red circle traffic sign with a white horizontal bar, no entry",
+    "obligacion": "a round blue traffic sign with a white arrow",
+    "stop": "a red octagonal stop sign",
+    "prioridad": "a yellow and white diamond shaped priority road sign",
+    "fin": "a round white traffic sign with black diagonal stripes, end of restriction",
+}
+GTSRB_FAMILIA = {
+    **{c: "velocidad" for c in CLASES_VELOCIDAD},
+    6: "fin", 32: "fin", 41: "fin", 42: "fin",
+    9: "prohibicion", 10: "prohibicion", 15: "prohibicion", 16: "prohibicion",
+    17: "entrada_prohibida", 12: "prioridad", 13: "ceda", 14: "stop",
+    **{c: "advertencia" for c in [11, *range(18, 32)]},
+    **{c: "obligacion" for c in range(33, 41)},
+}
+
+# Cosas que el detector confunde con señales pero que NO sabemos interpretar:
+# si CLIP elige una de estas, la caja se descarta y se menciona en la respuesta.
+# prompt de CLIP -> nombre en español
+RECHAZO = {
+    "a blue rectangular information traffic sign with white symbols": "una señal informativa azul",
+    "a large blue rectangular highway direction sign with city names and arrows": "un panel de dirección",
+    "a green rectangular motorway sign with white text": "un panel de autopista",
+    "an electronic road information panel with text": "un panel luminoso de información",
+    "a toll booth on a highway": "un peaje",
+    "a billboard or a shop sign": "un cartel publicitario",
+    "a traffic light": "un semáforo",
+}
+PROMPTS_RECHAZO = list(RECHAZO)
+NOMBRES_RECHAZO = list(RECHAZO.values())
+
+# Semáforos: YOLO-World los detecta con "traffic light" y el color se lee con HSV.
+SEMAFORO = {
+    "rojo": Senal("Semáforo en rojo", "El semáforo está en rojo: debes detenerte.",
+                  prioridad=False, pasar=False),
+    "ambar": Senal("Semáforo en ámbar", "El semáforo está en ámbar: detente si puedes hacerlo con seguridad.",
+                   prioridad=False),
+    "verde": Senal("Semáforo en verde", "El semáforo está en verde: puedes pasar si el cruce está despejado.",
+                   prioridad=True, pasar=True),
+}

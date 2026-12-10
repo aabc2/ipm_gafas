@@ -10,6 +10,11 @@ from __future__ import annotations
 from ..intencion import Intencion
 
 
+def decimal(x: float) -> str:
+    """Un decimal con coma, como se lee en español («1,5 segundos», no «uno punto cinco»)."""
+    return f"{x:.1f}".replace(".", ",")
+
+
 PLURAL = {"coche": "coches", "camión": "camiones", "autobús": "autobuses",
           "moto": "motos", "bicicleta": "bicicletas", "peatón": "peatones"}
 FEMENINO = {"moto", "bicicleta"}
@@ -54,12 +59,17 @@ def _unicas(senales):
 # ------------------------------------------------------------------------ #
 #  Funcionalidad 1: señales + "¿puedo...?"
 # ------------------------------------------------------------------------ #
-def responder_senales(intencion: Intencion, senales, lineas) -> str:
+def responder_senales(intencion: Intencion, senales, lineas, otros: list[str] | None = None) -> str:
+    """otros: cosas vistas que no son señales que sepamos leer (p. ej. "un panel luminoso de información")."""
     senales = _unicas(senales)
     linea_izq = next((l for l in lineas if l.lado == "izquierda"), None)
 
     if intencion == Intencion.SIGNIFICADO:
         if not senales:
+            otros_unicos = [o for o in dict.fromkeys(otros or []) if o != "un panel"] or list(dict.fromkeys(otros or []))
+            if otros_unicos:
+                return (f"No veo ninguna señal de tráfico que conozca. Veo {otros_unicos[0]}, "
+                        "pero todavía no sé leer su contenido.")
             return "No veo ninguna señal de tráfico."
         partes = [f"{_nombre(s).capitalize()}: {s.senal.explicacion}" for s in senales[:3]]
         return " ".join(partes)
@@ -123,6 +133,30 @@ def responder_senales(intencion: Intencion, senales, lineas) -> str:
         return "No veo ninguna señal de límite de velocidad."
 
     return "No he entendido la pregunta sobre las señales."
+
+
+# ------------------------------------------------------------------------ #
+#  Funcionalidad 2: riesgo de colisión
+# ------------------------------------------------------------------------ #
+def responder_riesgo(obstaculos, ttc_s: float | None, cfg, video: bool = False) -> str:
+    """obstaculos: los del pasillo, del más cercano al más lejano (vision/riesgo.py).
+    ttc_s: tiempo hasta el choque (solo en vídeo; en el vídeo, el peor momento)."""
+    if video and ttc_s is not None and ttc_s < cfg.ttc_aviso_s:
+        r = f"Sí, hay riesgo: en el peor momento el choque habría sido en {decimal(ttc_s)} segundos."
+        if obstaculos:
+            r += f" Ahora tienes {obstaculos[0].nombre} delante, a unos {obstaculos[0].distancia_m:.0f} metros."
+        return r
+    if not obstaculos:
+        return (f"El camino parece despejado: no veo obstáculos en tu carril en los próximos "
+                f"{cfg.distancia_media_m:.0f} metros.")
+    o = obstaculos[0]
+    if o.distancia_m < cfg.distancia_cerca_m:
+        r = f"Cuidado: tienes {o.nombre} delante, a unos {o.distancia_m:.0f} metros. Mantén la distancia y prepárate para frenar."
+    else:
+        r = f"Tienes {o.nombre} delante, a unos {o.distancia_m:.0f} metros. Por ahora no hay riesgo inmediato."
+    if ttc_s is not None:
+        r += f" Al ritmo actual llegarías en {decimal(ttc_s)} segundos."
+    return r
 
 
 # ------------------------------------------------------------------------ #
@@ -207,3 +241,15 @@ def responder_somnolencia(cabezadas: list[float]) -> str:
     seg = _lista([f"{t:.0f}" for t in cabezadas])
     return (f"He detectado {len(cabezadas)} cabezadas, en los segundos {seg}. "
             "Es señal de somnolencia: para a descansar en cuanto puedas.")
+
+
+def responder_pregunta(respuesta_en: str, respuesta_es: str) -> str:
+    """Respuesta de BLIP-VQA (en inglés y ya traducida) convertida en una frase."""
+    r = respuesta_en.strip().lower()
+    if r in {"yes", "yeah"}:
+        return "Sí."
+    if r == "no":
+        return "No."
+    if not r:
+        return "No sé responder a eso con esta imagen."
+    return f"Por lo que veo: {respuesta_es.strip().rstrip('.')}."
