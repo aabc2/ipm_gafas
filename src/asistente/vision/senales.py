@@ -1,14 +1,25 @@
 """Funcionalidad 1 (parte visual): detectar y reconocer señales de tráfico.
 
-1. DETECCIÓN: YOLO-World (detector de vocabulario abierto) con el texto
-   "traffic sign". El YOLO normal (COCO) solo conoce "stop sign".
-2. CLASIFICACIÓN de cada recorte:
-   a) ResNet18 entrenada por nosotros en GTSRB (43 clases).
-   b) CLIP zero-shot para las señales que GTSRB no tiene (aparcamiento) y como
-      plan B cuando la ResNet duda o aún no se ha entrenado.
+1. DETECCIÓN: YOLO-World (vocabulario abierto) con "traffic sign", "stop sign",
+   "road sign" y "traffic light". El YOLO normal (COCO) solo conoce "stop sign".
+2. SEMÁFOROS: su color se lee con HSV (rojo / ámbar / verde).
+3. FILTRO DE FORMA: las señales son casi cuadradas; las cajas muy anchas
+   (paneles de dirección) se descartan.
+4. CLASIFICACIÓN de cada recorte:
+   a) CLIP zero-shot: ¿es algo que NO sabemos interpretar (señal informativa
+      azul, panel, peaje...)? -> se descarta y se menciona. ¿Es una señal de
+      aparcamiento (que GTSRB no tiene)?
+   b) ResNet18 entrenada por nosotros en GTSRB (43 clases); si duda, CLIP.
+   c) VALIDACIÓN CRUZADA: la familia (forma + color) de la clase elegida debe
+      coincidir con lo que ve CLIP. Si no, se corrige o se descarta.
+5. OCR DE VELOCIDAD: GTSRB no tiene 40, 90 ni 110 km/h -> se lee el número.
+
+`self.traza` guarda, para la última imagen, qué se decidió con cada caja y por
+qué (lo usa scripts/depurar_senales.py).
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -18,31 +29,47 @@ import torch
 from PIL import Image
 
 from ..config import CONFIG, Config
-from ..conocimiento.senales import EXTRA, GTSRB, PROMPTS_OTRAS, Senal
+from ..conocimiento.senales import (CLASES_VELOCIDAD, EXTRA, FAMILIAS, GTSRB, GTSRB_FAMILIA,
+                                    NOMBRES_RECHAZO, PROMPTS_RECHAZO, SEMAFORO,
+                                    VELOCIDADES_VALIDAS, Senal, velocidad)
 from . import clasificador_gtsrb as cg
 from . import dibujo
+
+# Orden de los prompts de "tipo" en CLIP: extras | familias | rechazo
+_CLAVES_EXTRA = list(EXTRA)
+_NOMBRES_FAMILIA = list(FAMILIAS)
+_I_FAM = len(_CLAVES_EXTRA)
+_I_RECHAZO = _I_FAM + len(_NOMBRES_FAMILIA)
+PROMPT_SEMAFORO = "traffic light"
 
 
 @dataclass
 class SenalDetectada:
-    clave: str            # "gtsrb:14" o "extra:no_parar"
+    clave: str            # "gtsrb:14", "extra:no_parar", "vel:40", "semaforo:rojo"
     senal: Senal
     confianza: float
-    fuente: str           # "gtsrb" o "clip"
+    fuente: str           # "gtsrb", "clip", "gtsrb+ocr", "hsv"...
     caja: tuple[float, float, float, float]
 
 
 class DetectorSenales:
     def __init__(self, cfg: Config = CONFIG):
         self.cfg = cfg
+        self.rechazados: list[str] = []   # lo que se vio pero no se sabe interpretar
+        self.traza: list[dict] = []       # depuración: decisión tomada con cada caja
 
     # ---------------------------- modelos (carga perezosa) ------------- #
+    @property
+    def prompts(self) -> list[str]:
+        p = list(self.cfg.prompts_senal)
+        return p + [PROMPT_SEMAFORO] if PROMPT_SEMAFORO not in p else p
+
     @cached_property
     def detector(self):
         from ultralytics import YOLO
 
         m = YOLO(self.cfg.yolo_world_modelo)
-        m.set_classes(list(self.cfg.prompts_senal))
+        m.set_classes(self.prompts)
         return m
 
     @cached_property
@@ -59,37 +86,71 @@ class DetectorSenales:
 
         modelo = CLIPModel.from_pretrained(self.cfg.clip_modelo).to(self.cfg.device).eval()
         proc = CLIPProcessor.from_pretrained(self.cfg.clip_modelo)
-        # Prompts: extras + resto de tipos + las 43 de GTSRB (para el plan B)
-        prompts_extra = [p for p, _ in EXTRA.values()]
+        prompts_tipo = [p for p, _ in EXTRA.values()] + list(FAMILIAS.values()) + PROMPTS_RECHAZO
         prompts_gtsrb = [f"a traffic sign: {n}" for n in cg.GTSRB_EN]
         with torch.no_grad():
             def emb(textos):
                 t = proc(text=textos, return_tensors="pt", padding=True).to(self.cfg.device)
                 e = _tensor(modelo.get_text_features(**t))
                 return e / e.norm(dim=-1, keepdim=True)
-            return {
-                "modelo": modelo, "proc": proc,
-                "extra": emb(prompts_extra + PROMPTS_OTRAS),
-                "gtsrb": emb(prompts_gtsrb),
-            }
+            return {"modelo": modelo, "proc": proc, "tipo": emb(prompts_tipo), "gtsrb": emb(prompts_gtsrb)}
+
+    @cached_property
+    def ocr(self):
+        import easyocr
+
+        return easyocr.Reader(["en"], gpu=self.cfg.device == "cuda", verbose=False)
 
     # ------------------------------------------------------------------ #
     def detectar(self, img: np.ndarray) -> list[SenalDetectada]:
+        self.rechazados, self.traza = [], []
         r = self.detector.predict(img, conf=self.cfg.conf_senales, device=self.cfg.device,
                                   agnostic_nms=True, verbose=False)[0]
         if r.boxes is None or len(r.boxes) == 0:
             return []
+        prompts = self.prompts
         resultado = []
-        for caja, conf_det in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.conf.cpu().numpy()):
+        for caja, conf_det, cls in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.conf.cpu().numpy(),
+                                       r.boxes.cls.cpu().numpy().astype(int)):
+            caja = tuple(map(float, caja))
+            t = {"caja": tuple(int(v) for v in caja), "prompt": prompts[cls], "conf_det": round(float(conf_det), 2)}
+            self.traza.append(t)
+
+            if prompts[cls] == PROMPT_SEMAFORO:
+                estado = color_semaforo(img, caja)
+                t["decision"] = f"semáforo {estado or 'apagado/indeterminado'}"
+                if estado:
+                    resultado.append(SenalDetectada(f"semaforo:{estado}", SEMAFORO[estado],
+                                                    float(conf_det), "hsv", caja))
+                else:
+                    self.rechazados.append("un semáforo")
+                continue
+
+            if not self._forma_valida(caja):
+                t["decision"] = "descartada: demasiado ancha/alta (panel)"
+                self.rechazados.append("un panel")
+                continue
             recorte = self._recortar(img, caja)
             if recorte is None:
+                t["decision"] = "descartada: demasiado pequeña"
                 continue
-            s = self.clasificar(recorte)
-            if s is not None:
-                clave, senal, conf, fuente = s
-                resultado.append(SenalDetectada(clave, senal, conf * float(conf_det) ** 0.5,
-                                                fuente, tuple(map(float, caja))))
+            s = self.clasificar(recorte, t)
+            if s is None:
+                continue
+            clave, senal, conf, fuente = s
+            if conf < self.cfg.conf_min_senal:
+                t["decision"] = f"descartada: confianza {conf:.2f} < {self.cfg.conf_min_senal}"
+                continue
+            t["decision"] = f"ACEPTADA: {senal.nombre} ({conf:.2f}, {fuente})"
+            resultado.append(SenalDetectada(clave, senal, conf, fuente, caja))
         return resultado
+
+    def _forma_valida(self, caja) -> bool:
+        """Las señales son aprox. cuadradas (redondas, triangulares, octogonales).
+        Un panel de dirección es mucho más ancho que alto."""
+        x1, y1, x2, y2 = caja
+        w, h = max(1.0, x2 - x1), max(1.0, y2 - y1)
+        return w / h <= self.cfg.max_ancho_alto_senal and h / w <= self.cfg.max_alto_ancho_senal
 
     @staticmethod
     def _recortar(img: np.ndarray, caja, margen: float = 0.1) -> Image.Image | None:
@@ -102,33 +163,97 @@ class DetectorSenales:
         return Image.fromarray(cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2RGB))
 
     # ------------------------------------------------------------------ #
-    def clasificar(self, recorte: Image.Image):
-        """Devuelve (clave, Senal, confianza, fuente) o None si no es una señal conocida."""
-        # 1) ¿Es una de las señales extra (aparcamiento)? -> CLIP
+    def clasificar(self, recorte: Image.Image, t: dict | None = None):
+        """Devuelve (clave, Senal, confianza, fuente) o None. `t` recoge la traza."""
+        t = t if t is not None else {}
         img_emb = self._clip_imagen(recorte)
-        probs_extra = (100 * img_emb @ self.clip["extra"].T).softmax(-1)[0]
-        i = int(probs_extra.argmax())
-        claves_extra = list(EXTRA)
-        if i < len(claves_extra) and float(probs_extra[i]) > 0.5:
-            k = claves_extra[i]
-            return f"extra:{k}", EXTRA[k][1], float(probs_extra[i]), "clip"
+        p_tipo = (100 * img_emb @ self.clip["tipo"].T).softmax(-1)[0]
+        i = int(p_tipo.argmax())
+        t["clip_tipo"] = f"{self._nombre_tipo(i)} ({float(p_tipo[i]):.2f})"
 
-        # 2) Nuestra ResNet entrenada en GTSRB
+        # 1) CLIP: es algo que no sabemos interpretar -> descartar y recordarlo
+        if i >= _I_RECHAZO and float(p_tipo[i]) > 0.4:
+            nombre = NOMBRES_RECHAZO[i - _I_RECHAZO]
+            self.rechazados.append(nombre)
+            t["decision"] = f"descartada por CLIP: {nombre}"
+            return None
+
+        # 2) Señal extra (aparcamiento)
+        if i < _I_FAM and float(p_tipo[i]) > 0.5:
+            k = _CLAVES_EXTRA[i]
+            return f"extra:{k}", EXTRA[k][1], float(p_tipo[i]), "clip"
+
+        # 3) ResNet-GTSRB; si duda, CLIP sobre las 43 clases
+        p_clip43 = (100 * img_emb @ self.clip["gtsrb"].T).softmax(-1)[0]
+        pred = None
         if self.gtsrb is not None:
             modelo, tam = self.gtsrb
             x = cg.transform_eval(tam)(recorte).unsqueeze(0).to(self.cfg.device)
             with torch.no_grad():
                 p = modelo(x).softmax(-1)[0]
             c = int(p.argmax())
+            t["resnet"] = f"{cg.GTSRB_EN[c]} ({float(p[c]):.2f})"
             if float(p[c]) >= self.cfg.conf_min_gtsrb:
-                return f"gtsrb:{c}", GTSRB[c], float(p[c]), "gtsrb"
+                pred = (c, float(p[c]), "gtsrb")
+        if pred is None:
+            c = int(p_clip43.argmax())
+            t["clip43"] = f"{cg.GTSRB_EN[c]} ({float(p_clip43[c]):.2f})"
+            if float(p_clip43[c]) >= 0.35:
+                pred = (c, float(p_clip43[c]), "clip")
 
-        # 3) Plan B: CLIP zero-shot sobre las 43 clases
-        p = (100 * img_emb @ self.clip["gtsrb"].T).softmax(-1)[0]
-        c = int(p.argmax())
-        if float(p[c]) >= 0.35:
-            return f"gtsrb:{c}", GTSRB[c], float(p[c]), "clip"
-        return None
+        # 4) Validación cruzada: ¿la familia de la clase coincide con lo que ve CLIP?
+        familia_clip = _NOMBRES_FAMILIA[i - _I_FAM] if _I_FAM <= i < _I_RECHAZO else None
+        if pred is not None and familia_clip and float(p_tipo[i]) > 0.5:
+            fam_pred = GTSRB_FAMILIA[pred[0]]
+            p_fam_pred = float(p_tipo[_I_FAM + _NOMBRES_FAMILIA.index(fam_pred)])
+            if fam_pred != familia_clip and p_fam_pred < 0.10:
+                # contradicción: buscar la mejor clase DENTRO de la familia que ve CLIP
+                candidatas = [c for c, f in GTSRB_FAMILIA.items() if f == familia_clip]
+                c = max(candidatas, key=lambda c: float(p_clip43[c]))
+                t["validacion"] = (f"contradicción: {cg.GTSRB_EN[pred[0]]} ({fam_pred}) vs CLIP "
+                                   f"{familia_clip} -> {cg.GTSRB_EN[c]}")
+                pred = (c, min(pred[1], float(p_tipo[i])), "clip-familia")
+
+        # 5) Límite de velocidad -> leer el número
+        es_velocidad = (pred is not None and pred[0] in CLASES_VELOCIDAD) or familia_clip == "velocidad"
+        if es_velocidad and self.cfg.usar_ocr_velocidad:
+            v = self.leer_velocidad(recorte)
+            t["ocr"] = v
+            if v is not None:
+                conf = pred[1] if pred else float(p_tipo[i])
+                return f"vel:{v}", velocidad(v), max(conf, 0.6), (pred[2] if pred else "clip") + "+ocr"
+
+        if pred is None:
+            t["decision"] = "descartada: ningún modelo está seguro"
+            return None
+        c, conf, fuente = pred
+        return f"gtsrb:{c}", GTSRB[c], conf, fuente
+
+    @staticmethod
+    def _nombre_tipo(i: int) -> str:
+        if i < _I_FAM:
+            return f"extra:{_CLAVES_EXTRA[i]}"
+        if i < _I_RECHAZO:
+            return f"familia:{_NOMBRES_FAMILIA[i - _I_FAM]}"
+        return f"rechazo:{NOMBRES_RECHAZO[i - _I_RECHAZO]}"
+
+    def leer_velocidad(self, recorte: Image.Image) -> int | None:
+        """Lee el número de una señal de velocidad con EasyOCR (solo dígitos)."""
+        img = np.array(recorte.convert("RGB"))
+        f = 160 / max(1, img.shape[0])      # el OCR falla con recortes diminutos
+        if f > 1:
+            img = cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
+        try:
+            lecturas = self.ocr.readtext(img, allowlist="0123456789", detail=1)
+        except Exception as e:  # sin OCR seguimos con lo que diga el clasificador
+            print(f"[Señales] OCR no disponible: {e}")
+            return None
+        candidatos = []
+        for _, texto, conf in lecturas:
+            for num in re.findall(r"\d{2,3}", texto):
+                if int(num) in VELOCIDADES_VALIDAS:
+                    candidatos.append((conf, int(num)))
+        return max(candidatos)[1] if candidatos else None
 
     def _clip_imagen(self, recorte: Image.Image) -> torch.Tensor:
         c = self.clip
@@ -138,6 +263,25 @@ class DetectorSenales:
         return e / e.norm(dim=-1, keepdim=True)
 
 
+def color_semaforo(img: np.ndarray, caja) -> str | None:
+    """Color de un semáforo por HSV: se cuentan los píxeles muy brillantes y
+    saturados de cada color dentro de la caja. None si está apagado o no se ve."""
+    x1, y1, x2, y2 = (int(v) for v in caja)
+    rec = img[max(0, y1):y2, max(0, x1):x2]
+    if rec.size == 0:
+        return None
+    hsv = cv2.cvtColor(rec, cv2.COLOR_BGR2HSV)
+    encendido = (hsv[..., 1] > 90) & (hsv[..., 2] > 150)
+    hue = hsv[..., 0]
+    cuentas = {
+        "rojo": int((encendido & ((hue <= 10) | (hue >= 165))).sum()),
+        "ambar": int((encendido & (hue >= 12) & (hue <= 32)).sum()),
+        "verde": int((encendido & (hue >= 40) & (hue <= 95)).sum()),
+    }
+    color, n = max(cuentas.items(), key=lambda kv: kv[1])
+    return color if n >= max(4, 0.01 * rec.shape[0] * rec.shape[1]) else None
+
+
 def _tensor(salida) -> torch.Tensor:
     """Compatibilidad: según la versión de transformers, get_*_features devuelve
     un tensor o un objeto con pooler_output."""
@@ -145,11 +289,32 @@ def _tensor(salida) -> torch.Tensor:
 
 
 def dibujar_senales(img: np.ndarray, senales: list[SenalDetectada]) -> np.ndarray:
+    """Recuadra cada señal y pone su nombre debajo (o encima si no cabe),
+    evitando que las etiquetas se pisen entre sí y que se salgan de la imagen."""
     salida = img.copy()
+    colores = {"semaforo:rojo": dibujo.ROJO, "semaforo:ambar": dibujo.AMARILLO, "semaforo:verde": dibujo.VERDE}
     for s in senales:
-        dibujo.caja(salida, s.caja, dibujo.AZUL, max(3, img.shape[1] // 300))
-    for s in senales:
-        nombre = s.senal.nombre.split(" (")[0]
-        salida = dibujo.texto(salida, f"{nombre} ({s.confianza:.0%})",
-                              (s.caja[0], s.caja[3] + 6), fondo=dibujo.AZUL)
+        dibujo.caja(salida, s.caja, colores.get(s.clave, dibujo.AZUL), max(3, img.shape[1] // 300))
+
+    ocupados: list[tuple[int, int, int, int]] = []
+    for s in sorted(senales, key=lambda s: s.caja[0]):
+        txt = f"{s.senal.nombre.split(' (')[0]} ({s.confianza:.0%})"
+        w, h = dibujo.medir(salida, txt)
+        x1, y1, x2, y2 = map(int, s.caja)
+        cx = (x1 + x2) // 2 - w // 2
+        candidatos = [(cx, y2 + 8), (cx, y1 - h - 12)]                    # debajo, encima
+        candidatos += [(cx, y2 + 8 + k * (h + 10)) for k in range(1, 4)]  # más abajo
+        for x, y in candidatos:
+            x, y = dibujo.dentro(salida, x, y, w, h)
+            rect = (x, y, x + w, y + h)
+            if not any(_solapan(rect, o) for o in ocupados):
+                break
+        ocupados.append(rect)
+        color = colores.get(s.clave, dibujo.AZUL)
+        color_txt = (0, 0, 0) if color == dibujo.AMARILLO else dibujo.BLANCO
+        salida = dibujo.texto(salida, txt, (x, y), color=color_txt, fondo=color)
     return salida
+
+
+def _solapan(a, b, margen: int = 4) -> bool:
+    return not (a[2] + margen < b[0] or b[2] + margen < a[0] or a[3] + margen < b[1] or b[3] + margen < a[1])

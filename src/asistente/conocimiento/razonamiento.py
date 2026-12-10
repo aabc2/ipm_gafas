@@ -8,6 +8,7 @@ diseño: el asistente INFORMA y AYUDA, la decisión final es del conductor.
 from __future__ import annotations
 
 from ..intencion import Intencion
+from .senales import SOLO_CAMIONES
 
 
 PLURAL = {"coche": "coches", "camión": "camiones", "autobús": "autobuses",
@@ -45,29 +46,52 @@ def _unicas(senales):
 # ------------------------------------------------------------------------ #
 #  Funcionalidad 1: señales + "¿puedo...?"
 # ------------------------------------------------------------------------ #
-def responder_senales(intencion: Intencion, senales, lineas) -> str:
+def responder_senales(intencion: Intencion, senales, lineas, tipo_vehiculo: str = "turismo",
+                      otros: list[str] | None = None) -> str:
+    """tipo_vehiculo: "turismo" o "camion" (hay señales que solo afectan a camiones).
+    otros: cosas vistas que no son señales (p. ej. "un panel luminoso de información")."""
     senales = _unicas(senales)
     linea_izq = next((l for l in lineas if l.lado == "izquierda"), None)
+    camion = tipo_vehiculo == "camion"
+
+    def solo_camiones(accion):
+        return [s for s in senales if SOLO_CAMIONES.get(s.clave) == accion]
 
     if intencion == Intencion.SIGNIFICADO:
         if not senales:
+            otros_unicos = list(dict.fromkeys(otros or []))
+            if otros_unicos:
+                return (f"No veo ninguna señal de tráfico que conozca. Veo {otros_unicos[0]}, "
+                        "pero todavía no sé leer su contenido.")
             return "No veo ninguna señal de tráfico."
         partes = [f"{_nombre(s).capitalize()}: {s.senal.explicacion}" for s in senales[:3]]
         return " ".join(partes)
 
     if intencion == Intencion.ADELANTAR:
         prohibe = [s for s in senales if s.senal.adelantar is False]
+        if camion:
+            prohibe += solo_camiones("adelantar")
         if prohibe:
             return f"No puedes adelantar: hay una señal de {_nombre(prohibe[0])}."
-        if linea_izq and linea_izq.tipo == "continua":
-            return "No puedes adelantar ni cambiar de carril: la línea de la izquierda es continua."
-        if linea_izq and linea_izq.tipo == "discontinua":
-            fin = " Además, ha terminado la prohibición de adelantar." if any(s.senal.adelantar for s in senales) else ""
-            return ("La línea de la izquierda es discontinua, así que está permitido adelantar." + fin +
-                    " Comprueba antes que no viene nadie y que tienes visibilidad.")
-        return ("No veo bien la línea de la izquierda ni señales que lo prohíban. "
-                "No puedo asegurarte si se puede adelantar, compruébalo tú.")
+        nota = (" Ojo: hay una señal que prohíbe adelantar a los camiones; si conduces uno, no puedes."
+                if solo_camiones("adelantar") else "")
+        return _adelantar(senales, linea_izq) + nota
 
+    return _responder_resto(intencion, senales, lineas, camion, solo_camiones)
+
+
+def _adelantar(senales, linea_izq) -> str:
+    if linea_izq and linea_izq.tipo == "continua":
+        return "No puedes adelantar ni cambiar de carril: la línea de la izquierda es continua."
+    if linea_izq and linea_izq.tipo == "discontinua":
+        fin = " Además, ha terminado la prohibición de adelantar." if any(s.senal.adelantar for s in senales) else ""
+        return ("La línea de la izquierda es discontinua, así que está permitido adelantar." + fin +
+                " Comprueba antes que no viene nadie y que tienes visibilidad.")
+    return ("No veo bien la línea de la izquierda ni señales que lo prohíban. "
+            "No puedo asegurarte si se puede adelantar, compruébalo tú.")
+
+
+def _responder_resto(intencion, senales, lineas, camion, solo_camiones) -> str:
     if intencion == Intencion.APARCAR:
         no = [s for s in senales if s.senal.aparcar is False]
         si = [s for s in senales if s.senal.aparcar is True]
@@ -97,7 +121,11 @@ def responder_senales(intencion: Intencion, senales, lineas) -> str:
 
     if intencion == Intencion.PASAR:
         no = [s for s in senales if s.senal.pasar is False]
+        if camion:
+            no += solo_camiones("pasar")
         if no:
+            if no[0].clave in SOLO_CAMIONES:
+                return "No puedes pasar: está prohibido el paso a camiones."
             return f"No puedes pasar: {no[0].senal.explicacion}"
         obligatorias = [s for s in senales if s.senal.pasar is True]
         if obligatorias:

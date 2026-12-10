@@ -9,6 +9,11 @@ Pasos:
  5. Se recorre la recta de abajo arriba y se mide qué fracción está pintada
     y en cuántos trozos: casi todo pintado = continua; trozos con huecos = discontinua.
 
+Si se pasa una máscara de la CALZADA (segmentación semántica, ver
+vision/carretera.py), la ROI deja de ser un trapecio fijo y pasa a ser la
+calzada real: así no se confunden con líneas el salpicadero, el volante, las
+manos o los reflejos del sol, que aparecen en las fotos tomadas desde dentro.
+
 En España se circula por la derecha, así que para adelantar o cambiar al carril
 izquierdo importa la línea de la IZQUIERDA.
 """
@@ -62,9 +67,25 @@ def _roi(h: int, w: int) -> np.ndarray:
     return roi
 
 
-def detectar_lineas(img: np.ndarray) -> list[Linea]:
+def detectar_lineas(img: np.ndarray, mascara_carretera: np.ndarray | None = None) -> list[Linea]:
+    """mascara_carretera: bool/uint8 (H, W), True donde hay calzada. Opcional."""
     h, w = img.shape[:2]
-    roi = _roi(h, w)
+    calzada = None
+    if mascara_carretera is not None:
+        calzada = (mascara_carretera > 0).astype(np.uint8) * 255
+        if calzada.sum() < 0.01 * 255 * h * w:      # casi no se ve carretera
+            return []
+        # se dilata un poco: la pintura del borde a veces queda fuera de "road"
+        calzada = cv2.dilate(calzada, np.ones((15, 15), np.uint8))
+        roi = calzada
+        filas = np.where(calzada.any(axis=1))[0]
+        y_top, y_bot = int(filas.min()), int(filas.max())
+        # cerca del punto de fuga las líneas se juntan: se ignora el 15 % superior
+        y_inf, y_sup = y_bot, int(y_top + 0.15 * (y_bot - y_top))
+    else:
+        roi = _roi(h, w)
+        y_inf, y_sup = int(h * ROI_Y_INF) - 1, int(h * ROI_Y_SUP)
+
     pintura, blanco, amarillo = _mascaras(img, roi)
     bordes = cv2.Canny(pintura, 50, 150)
     segs = cv2.HoughLinesP(bordes, 1, np.pi / 180, threshold=15,
@@ -86,7 +107,6 @@ def detectar_lineas(img: np.ndarray) -> list[Linea]:
         elif pendiente > 0 and xm > w * 0.45:
             lados["derecha"].append((x1, y1, x2, y2))
 
-    y_inf, y_sup = int(h * ROI_Y_INF) - 1, int(h * ROI_Y_SUP)
     lineas = []
     for lado, s in lados.items():
         if not s:
@@ -96,15 +116,25 @@ def detectar_lineas(img: np.ndarray) -> list[Linea]:
         xs = np.array([[a[0], a[2]] for a in s], float).ravel()
         pesos = np.repeat([np.hypot(a[2] - a[0], a[3] - a[1]) for a in s], 2)
         a, b = np.polyfit(ys, xs, 1, w=pesos)
-        lineas.append(_clasificar(lado, a, b, y_inf, y_sup, pintura, blanco, amarillo, w))
+        # La recta ajustada debe inclinarse hacia el lado correcto (izquierda:
+        # x crece al subir -> a < 0; derecha: a > 0). Si no, los segmentos eran
+        # ruido mezclado (bordes de coches, sombras) y no una línea de verdad.
+        if (lado == "izquierda" and a >= 0) or (lado == "derecha" and a <= 0):
+            continue
+        lineas.append(_clasificar(lado, a, b, y_inf, y_sup, pintura, blanco, amarillo, w, calzada))
     return lineas
 
 
-def _clasificar(lado, a, b, y_inf, y_sup, pintura, blanco, amarillo, w) -> Linea:
+def _clasificar(lado, a, b, y_inf, y_sup, pintura, blanco, amarillo, w, calzada=None) -> Linea:
     ys = np.arange(y_inf, y_sup, -1)
     xs = (a * ys + b).astype(int)
     dentro = (xs >= 0) & (xs < w)
     ys, xs = ys[dentro], xs[dentro]
+    if calzada is not None:
+        # solo se mide la recta donde pasa por la calzada (no por el salpicadero
+        # ni por un coche que la tapa): si no, los huecos falsearían el tipo
+        en_calzada = calzada[ys, xs] > 0
+        ys, xs = ys[en_calzada], xs[en_calzada]
     if len(ys) < 10:
         return Linea(lado, "desconocida", "blanca", 0.0, 0, (0, 0), (0, 0))
 

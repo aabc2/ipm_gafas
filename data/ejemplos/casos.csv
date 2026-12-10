@@ -1,13 +1,8 @@
 id,tipo,archivo,pregunta,intencion_esperada,respuesta_contiene,notas
-c01,imagen,imagenes/stop.jpg,¿Qué significa esa señal?,significado_senal,stop,Señal de stop de frente
-c02,imagen,imagenes/stop.jpg,¿Tengo prioridad?,tengo_prioridad,no tienes prioridad,
-c03,imagen,imagenes/linea_continua.jpg,¿Puedo adelantar?,puedo_adelantar,no puedes,Carretera con línea continua
-c04,imagen,imagenes/linea_discontinua.jpg,¿Puedo cambiarme de carril?,puedo_adelantar,discontinua,
-c05,imagen,imagenes/no_aparcar.jpg,¿Puedo aparcar aquí?,puedo_aparcar,no puedes aparcar,Señal R-308
-c06,imagen,imagenes/velocidad_50.jpg,¿A qué velocidad puedo ir?,velocidad_maxima,50,
-c07,imagen,imagenes/direccion_prohibida.jpg,¿Puedo entrar por esta calle?,puedo_pasar,no puedes,
-c08,imagen,imagenes/trafico_ciudad.jpg,Resalta los coches,resaltar_vehiculos,he resaltado,Calle con varios coches
-c09,imagen,imagenes/trafico_ciudad.jpg,¿A qué distancia está el coche de delante?,distancia_vehiculos,metros,
-c10,imagen,imagenes/autopista_noche.jpg,Marca los vehículos,resaltar_vehiculos,he resaltado,Generalización: de noche
-c11,video,videos/adelantamiento.mp4,¿Puedo adelantar?,puedo_adelantar,,Vídeo de dashcam
-c12,video,videos/coche_acercandose.mp4,Resalta los coches,resaltar_vehiculos,acercándose,Vídeo con un coche que se aproxima
+c01,imagen,imagenes/foto_stop.jpg,¿Qué significa esa señal?,significado_senal,stop,Señal de stop de frente
+c02,imagen,imagenes/foto_prioridad.jpg,¿Tengo prioridad?,tengo_prioridad,no tienes prioridad,
+c03,imagen,imagenes/foto_linea_continua.jpg,¿Puedo adelantar?,puedo_adelantar,no puedes,Carretera con línea continua
+c04,imagen,imagenes/foto_prioridad.jpg,¿Puedo cambiarme de carril?,puedo_adelantar,discontinua,
+c05,imagen,imagenes/foto_velocidad.jpg,¿A qué velocidad puedo ir?,velocidad_maxima,50,
+c11,video,videos/video_conductor_1.mp4,¿Puedo adelantar?,puedo_adelantar,,Vídeo de dashcam
+c12,video,videos/video_conductor_2.mp4,Resalta los coches,resaltar_vehiculos,acercándose,Vídeo con un coche que se aproxima

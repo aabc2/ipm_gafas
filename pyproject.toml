@@ -30,6 +30,7 @@ dependencies = [
     # Interfaz y notebook
     "gradio>=4.40",
     "ipykernel",
+    "easyocr>=1.7.2",
 ]
 
 [dependency-groups]

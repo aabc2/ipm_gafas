@@ -27,6 +27,7 @@ from .conocimiento.razonamiento import responder_senales, responder_vehiculos
 from .intencion import Intencion, ResultadoIntencion, detectar_intencion
 from .vision import dibujo
 from .vision.lineas import detectar_lineas, dibujar_lineas
+from .vision.carretera import SegmentadorCarretera
 from .vision.senales import DetectorSenales, dibujar_senales
 from .vision.vehiculos import DetectorVehiculos, resaltar
 
@@ -66,6 +67,15 @@ class Asistente:
         return DetectorSenales(self.cfg)
 
     @cached_property
+    def carretera(self) -> SegmentadorCarretera:
+        return SegmentadorCarretera(self.cfg)
+
+    def lineas(self, img: np.ndarray):
+        """Líneas de la calzada; con SegFormer solo se buscan sobre la carretera."""
+        mascara = self.carretera.mascara(img) if self.cfg.usar_segmentacion_carretera else None
+        return detectar_lineas(img, mascara)
+
+    @cached_property
     def vehiculos(self) -> DetectorVehiculos:
         return DetectorVehiculos(self.cfg)
 
@@ -95,9 +105,11 @@ class Asistente:
         detalles: dict = {}
         if ri.funcionalidad == 1:
             senales = self.senales.detectar(img)
-            lineas = detectar_lineas(img)
-            respuesta = responder_senales(ri.intencion, senales, lineas)
-            anotada = dibujar_lineas(img, lineas) if ri.intencion in (Intencion.ADELANTAR, Intencion.APARCAR) else img
+            usa_lineas = ri.intencion in (Intencion.ADELANTAR, Intencion.APARCAR)
+            lineas = self.lineas(img) if usa_lineas else []
+            respuesta = responder_senales(ri.intencion, senales, lineas, self.cfg.tipo_vehiculo,
+                                          self.senales.rechazados)
+            anotada = dibujar_lineas(img, lineas) if usa_lineas else img
             anotada = dibujar_senales(anotada, senales)
             detalles = {"senales": senales, "lineas": lineas}
         elif ri.funcionalidad == 2:

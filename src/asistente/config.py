@@ -55,7 +55,16 @@ class Config:
     gtsrb_pesos: Path = DIR_MODELOS / "gtsrb_resnet18.pt"
     gtsrb_img_size: int = 64
     conf_min_gtsrb: float = 0.55           # por debajo, se consulta a CLIP
+    conf_min_senal: float = 0.40           # confianza final mínima para mostrar/usar una señal
+    max_ancho_alto_senal: float = 1.35     # cajas más anchas que esto son paneles, no señales
+    max_alto_ancho_senal: float = 2.2      # cajas más altas que esto tampoco son una señal
+    usar_ocr_velocidad: bool = True        # leer el número de las señales de velocidad (GTSRB no tiene 40, 90...)
     clip_modelo: str = "openai/clip-vit-base-patch32"
+
+    # --- Funcionalidad 1: líneas ---
+    usar_segmentacion_carretera: bool = True   # SegFormer: buscar líneas solo sobre la calzada
+    segformer_modelo: str = "nvidia/segformer-b0-finetuned-cityscapes-1024-1024"  # b2 = más preciso
+    tipo_vehiculo: str = "turismo"         # "turismo" o "camion": cambia qué señales te afectan
 
     # --- Vídeo ---
     video_fps_proceso: float = 5.0         # frames por segundo que se analizan

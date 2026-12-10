@@ -53,3 +53,27 @@ def test_vehiculos():
     assert "un coche" in r and "una moto" in r and "Atención" in r
     r = responder_vehiculos(Intencion.DISTANCIA, vs, 1280, 10.0)
     assert "8 metros" in r
+
+
+def test_senal_camiones_turismo_puede_con_aviso():
+    r = responder_senales(Intencion.ADELANTAR, [S("gtsrb:10", GTSRB[10])], [linea("izquierda", "discontinua")])
+    assert "permitido" in r and "camiones" in r
+
+
+def test_senal_camiones_si_conduces_camion():
+    r = responder_senales(Intencion.ADELANTAR, [S("gtsrb:10", GTSRB[10])], [linea("izquierda", "discontinua")],
+                          tipo_vehiculo="camion")
+    assert r.startswith("No puedes adelantar")
+
+
+def test_panel_rechazado_se_menciona():
+    r = responder_senales(Intencion.SIGNIFICADO, [], [], otros=["un panel luminoso de información"])
+    assert "panel luminoso" in r
+
+
+def test_semaforo_rojo():
+    from asistente.conocimiento.senales import SEMAFORO
+    r = responder_senales(Intencion.PRIORIDAD, [S("semaforo:rojo", SEMAFORO["rojo"])], [])
+    assert "rojo" in r and r.startswith("No tienes prioridad")
+    r = responder_senales(Intencion.PASAR, [S("semaforo:verde", SEMAFORO["verde"])], [])
+    assert "verde" in r

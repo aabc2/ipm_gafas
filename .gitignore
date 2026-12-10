@@ -16,3 +16,4 @@ outputs/*
 !outputs/.gitkeep
 runs/
 *:Zone.Identifier
+data/ejemplos/videos/*.mp4

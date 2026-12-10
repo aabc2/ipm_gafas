@@ -25,9 +25,10 @@ import cv2
 
 from . import tts
 from .config import DIR_SALIDAS
+from .intencion import Intencion
 from .conocimiento.razonamiento import responder_senales, responder_vehiculos
 from .vision import dibujo
-from .vision.lineas import Linea, SuavizadorLineas, detectar_lineas, dibujar_lineas
+from .vision.lineas import Linea, SuavizadorLineas, dibujar_lineas
 from .vision.senales import dibujar_senales
 from .vision.vehiculos import resaltar
 
@@ -76,6 +77,8 @@ def procesar_video(asistente, video, audio=None, texto=None, nombre_salida=None)
     vistas_senales: Counter = Counter()
     mejores_senales: dict = {}
     suavizador = SuavizadorLineas()
+    otros: list[str] = []
+    usa_lineas = ri.intencion in (Intencion.ADELANTAR, Intencion.APARCAR)
     ultimos_vehiculos, ancho = [], 0
     if ri.funcionalidad == 2:
         asistente.vehiculos.reiniciar_tracking()
@@ -100,8 +103,11 @@ def procesar_video(asistente, video, audio=None, texto=None, nombre_salida=None)
                 vistas_senales[s.clave] += 1
                 if s.clave not in mejores_senales or s.confianza > mejores_senales[s.clave].confianza:
                     mejores_senales[s.clave] = s
-            lineas = suavizador.actualizar(detectar_lineas(frame))
-            salida = dibujar_senales(dibujar_lineas(frame, lineas), senales)
+            otros.extend(asistente.senales.rechazados)
+            if usa_lineas:
+                lineas = suavizador.actualizar(asistente.lineas(frame))
+                frame = dibujar_lineas(frame, lineas)
+            salida = dibujar_senales(frame, senales)
         elif ri.funcionalidad == 2:
             vehiculos = asistente.vehiculos.detectar(frame, track=True, t=t)
             ultimos_vehiculos = vehiculos or ultimos_vehiculos
@@ -129,7 +135,7 @@ def procesar_video(asistente, video, audio=None, texto=None, nombre_salida=None)
         fiables = [s for k, s in mejores_senales.items() if vistas_senales[k] >= 2] or list(mejores_senales.values())
         lineas_finales = [Linea(lado, suavizador.tipo(lado), "blanca", 0.0, 0, (0, 0), (0, 0))
                           for lado in ("izquierda", "derecha")]
-        respuesta = responder_senales(ri.intencion, fiables, lineas_finales)
+        respuesta = responder_senales(ri.intencion, fiables, lineas_finales, cfg.tipo_vehiculo, otros)
     elif ri.funcionalidad == 2:
         respuesta = responder_vehiculos(ri.intencion, ultimos_vehiculos, ancho, cfg.distancia_cerca_m)
         if avisos:

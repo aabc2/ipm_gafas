@@ -97,7 +97,14 @@ rv = a.procesar_video("dashcam.mp4", texto="Resalta los coches")
 - **Router con reglas + zero-shot**: las reglas son deterministas y explicables; el zero-shot NLI (`CONFIG.usar_zero_shot`) cubre frases no previstas.
 - **YOLO-World** en lugar de YOLO normal para las señales: COCO solo tiene `stop sign`, mientras que un detector de vocabulario abierto encuentra cualquier señal a partir del texto.
 - **ResNet18 + fine-tuning en GTSRB**: *transfer learning* desde ImageNet. Data augmentation **sin volteo horizontal** (voltear cambia el significado: curva izquierda ↔ derecha). El test oficial es la métrica fiable; la validación aleatoria es optimista porque GTSRB tiene secuencias de la misma señal.
+- **Validación cruzada ResNet ↔ CLIP por familia de señal** (forma + color): si la ResNet dice "ciclistas" (triángulo rojo) pero CLIP ve un rectángulo azul, se corrige o se descarta. Las señales informativas azules (radar, etc.) no están en GTSRB: se reconocen como tales y el asistente dice que no sabe interpretarlas.
+- **Semáforos**: YOLO-World los detecta ("traffic light") y el color se lee con HSV.
+- **Depuración**: `uv run scripts/depurar_senales.py foto.jpg` explica caja por caja qué decidió cada modelo y por qué.
+- **Filtros contra falsos positivos**: se descartan las cajas muy anchas (paneles de dirección), lo que CLIP reconoce como "no es una señal" (paneles, peajes, carteles) y las clasificaciones con confianza < 40 %.
+- **OCR del número en las señales de velocidad** (EasyOCR): GTSRB no tiene 40, 90 ni 110 km/h, así que un 40 se clasificaba como 60. Ahora la red dice *que es* un límite y el OCR dice *cuál*.
 - **CLIP zero-shot** para las señales que GTSRB no tiene (aparcamiento, R-307/R-308) y como plan B cuando la ResNet duda.
+- **Segmentación de la calzada (SegFormer, Cityscapes)** antes de buscar líneas: en fotos desde dentro del coche, el volante, las manos o un reflejo del sol se tomaban por una línea. Ahora la pintura solo se busca sobre la carretera y la recta solo se mide donde pasa por ella.
+- **Tipo de vehículo** (`CONFIG.tipo_vehiculo`): hay señales que solo afectan a camiones (prohibido adelantar a camiones, prohibido camiones). Con un turismo el asistente las menciona como aviso; con un camión, prohíben.
 - **Líneas con visión clásica**: sin datos etiquetados, explicable y rápido. Se mide la fracción pintada y el número de trozos a lo largo de la recta ajustada. En vídeo se usa voto por mayoría entre frames.
 - **Distancia pinhole con la ALTURA** de la caja (`d = H·f/h`): no depende de si el coche se ve de frente o de lado. Se compara con Depth Anything V2 métrico. Limitaciones: FOV supuesto y vehículos cortados por el borde.
 - **Vídeo**: se analizan 5 fps (no 30) y a 960 px como máximo; ByteTrack mantiene los IDs y, si la distancia de un vehículo baja más de 1,5 m/s, se genera un aviso.
